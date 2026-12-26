@@ -1,6 +1,6 @@
 # Local setup and Bruno runbook
 
-This package supplies the design, skills, HTTP contract and Bruno requests. The Maven wrapper, Compose configuration, Android project and running APIs are sprint outputs. The commands below are acceptance steps once those files exist.
+M1 provides the Maven build, HTTPS gateway and isolated PostgreSQL databases. The four service applications and Android client follow in later slices.
 
 ## Workstation
 
@@ -15,7 +15,24 @@ Install JDK 21, Docker with Compose, Node compatible with the selected Expo SDK,
 
 Mangesh supplies compose.yaml and an example environment with database names and variable names only. Provide local DB runtime and migration credentials, GOOGLE_CLIENT_ID, signing material and mobile API base URL outside Git. Keep FCM off until configured. Create four databases and verify each runtime role is isolated.
 
-## Startup target
+## M1 local startup
+
+Set JAVA_HOME to a JDK 21 directory for this terminal. Run from the repository root. The setup script creates private credentials, a checkout-specific Compose project name and a self-signed gateway certificate. Keep .env and .local private. If 5432 is busy, change POSTGRES_PORT in .env before starting.
+
+```powershell
+.\infrastructure\setup.ps1
+docker compose config --quiet
+.\mvnw.cmd verify
+docker compose up -d --wait postgres gateway
+docker compose exec -T postgres bash /check.sh
+curl.exe --retry 20 --retry-all-errors --retry-delay 3 --cacert .local/gateway.pem -fsS https://localhost:8080/actuator/health
+```
+
+Allow time for Java startup. Expect eight successful role checks and gateway status UP. Restart the gateway after rebuilding the mounted jar. Use `docker compose stop` to retain data. Initialization runs only on an empty volume. Preserve the project name and credentials across restarts. For a fresh database use a new project name after stopping the old stack. For existing data apply reviewed privilege corrections and rotate passwords in PostgreSQL before updating the corresponding local values.
+
+Each service uses its own database on postgres:5432 inside Compose. For example, Financial uses financial_db with financial_migration for Liquibase and financial_runtime for application traffic. Read the two passwords from FINANCIAL_MIGRATION_PASSWORD and FINANCIAL_RUNTIME_PASSWORD. Apply the same naming convention to Identity, Fund and Notification. Only pass the matching credentials to each service. The gateway uses no database credentials.
+
+## Later sprint startup target
 
 From the monorepo root on Windows, run each long-lived process in its own terminal where needed.
 

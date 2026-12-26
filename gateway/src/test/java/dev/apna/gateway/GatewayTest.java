@@ -1,0 +1,68 @@
+package dev.apna.gateway;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.cloud.gateway.route.RouteLocator;
+import org.springframework.http.HttpMethod;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.reactive.server.WebTestClient;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "server.ssl.enabled=false")
+class GatewayTest {
+    @Autowired WebTestClient client;
+    @Autowired RouteLocator routes;
+
+    @Test
+    void everyWeekOneOperationHasExactlyOneOwner() throws IOException {
+        var contract = new ObjectMapper().readTree(Path.of("../contracts/week1.json").toFile());
+        var paths = contract.required("paths");
+        assertThat(paths.size()).isPositive();
+        paths.fields().forEachRemaining(path -> {
+            String url = "/api/v1" + path.getKey()
+                    .replace("{fundId}", "00000000-0000-0000-0000-000000000001")
+                    .replace("{paymentId}", "00000000-0000-0000-0000-000000000004");
+            path.getValue().fields().forEachRemaining(operation -> {
+                String owner = switch (operation.getValue().required("operationId").asText()) {
+                    case "SignIn" -> "identity";
+                    case "Funds" -> "fund";
+                    case "Dashboard", "Review", "Ledger" -> "financial-read";
+                    case "Submit", "Confirm" -> "financial-write";
+                    default -> throw new AssertionError("Review new operation with the provider");
+                };
+                var method = HttpMethod.valueOf(operation.getKey().toUpperCase(java.util.Locale.ROOT));
+                var exchange = MockServerWebExchange.from(MockServerHttpRequest.method(method, url));
+                var matches = routes.getRoutes().filterWhen(route -> route.getPredicate().apply(exchange))
+                        .map(route -> route.getId()).collectList().block(Duration.ofSeconds(5));
+                assertThat(matches).as("%s %s", method, url).containsExactly(owner);
+            });
+        });
+    }
+
+    @Test
+    void healthIsPublic() {
+        client.get().uri("/actuator/health").exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.status").isEqualTo("UP");
+    }
+
+    @Test
+    void internalAccessIsNeverPublished() {
+        client.get().uri("/internal/v1/funds/00000000-0000-0000-0000-000000000001/access")
+                .exchange().expectStatus().isNotFound();
+    }
+
+    @Test
+    void spoofedIdentityDoesNotGrantAccess() {
+        client.get().uri("/api/v1/funds").header("X-Actor-Id", "00000000-0000-0000-0000-000000000003")
+                .exchange().expectStatus().isUnauthorized();
+    }
+}
