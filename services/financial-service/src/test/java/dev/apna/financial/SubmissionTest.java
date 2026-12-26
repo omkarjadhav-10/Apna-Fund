@@ -39,6 +39,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.MountableFile;
 
+import static dev.apna.financial.TwoFundFixture.ok;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -51,6 +52,7 @@ class SubmissionTest {
     static final ObjectMapper JSON = new ObjectMapper();
     static final String PASSWORD = UUID.randomUUID().toString();
     static final RSAKey SIGNER;
+    static final LiveFundService liveFund;
     static final String ADMIN;
     static final String MEMBER;
     static final String OUTSIDER;
@@ -71,7 +73,9 @@ class SubmissionTest {
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
         try {
             seed = JSON.readTree(ROOT.resolve("contracts/seed.json").toFile());
-            SIGNER = new RSAKeyGenerator(2048).keyID("fixture").generate();
+            liveFund = Boolean.getBoolean("b1.liveFund") ? new LiveFundService(
+                ROOT.resolve("services/fund-service/target/fund-service-0.1.0-SNAPSHOT.jar"), PASSWORD, SERVICE) : null;
+            SIGNER = liveFund == null ? new RSAKeyGenerator(2048).keyID("fixture").generate() : liveFund.signer;
             ADMIN = token("adminId", "apna-api");
             MEMBER = token("memberId", "apna-api");
             OUTSIDER = token("outsiderId", "apna-api");
@@ -118,7 +122,7 @@ class SubmissionTest {
                 exchange.close();
             });
             fund.start();
-        } catch (IOException | com.nimbusds.jose.JOSEException e) {
+        } catch (Exception e) {
             throw new ExceptionInInitializerError(e);
         }
     }
@@ -131,7 +135,9 @@ class SubmissionTest {
             PG.withEnv(service + "_RUNTIME_PASSWORD", PASSWORD);
             PG.withEnv(service + "_MIGRATION_PASSWORD", PASSWORD);
         }
+        if (liveFund != null) liveFund.connect(PG);
         PG.start();
+        if (liveFund != null) liveFund.start();
         props.add("spring.datasource.url", () -> "jdbc:postgresql://" + PG.getHost() + ":" +
                   PG.getMappedPort(5432) + "/financial_db");
         props.add("spring.datasource.password", () -> PASSWORD);
@@ -146,6 +152,7 @@ class SubmissionTest {
     static void stop() {
         fund.stop(0);
         PG.stop();
+        if (liveFund != null) liveFund.close();
     }
 
     @TestConfiguration
@@ -265,6 +272,7 @@ class SubmissionTest {
         var reset = PG.execInContainer("psql", "-U", "financial_migration", "-d", "financial_db",
             "-v", "ON_ERROR_STOP=1", "-c", """
             TRUNCATE operations, opening_batches, fund_rules CASCADE;
+            DELETE FROM charges WHERE fund_id <> '00000000-0000-0000-0000-000000000001';
             DELETE FROM fund_accounts WHERE fund_id <> '00000000-0000-0000-0000-000000000001';
             UPDATE fund_accounts SET cash=0, version=0;
             UPDATE charges SET paid_amount=0;
@@ -447,12 +455,12 @@ class SubmissionTest {
         assertThat(db.queryForObject("select cash from fund_accounts", Long.class)).isZero();
     }
 
-    private JsonNode setupRequest() throws IOException {
+    JsonNode setupRequest() throws IOException {
         return JSON.readTree(ROOT.resolve("contracts/financial-bootstrap-v1.json").toFile())
             .at("/paths/~1internal~1v1~1funds~1{fundId}~1bootstrap/post/requestBody/content/application~1json/example");
     }
 
-    private ResponseEntity<JsonNode> bootstrap(UUID id, UUID key, JsonNode body, String caller, String actor) {
+    ResponseEntity<JsonNode> bootstrap(UUID id, UUID key, JsonNode body, String caller, String actor) {
         var headers = new HttpHeaders();
         headers.setBearerAuth(caller);
         headers.set("X-Actor-Token", actor);
@@ -530,20 +538,20 @@ class SubmissionTest {
             new HttpEntity<>(Map.of("batchVersion", version, "rosterVersion", 1), headers), JsonNode.class);
     }
 
-    private ResponseEntity<JsonNode> verify(UUID id, String seal, String actor) {
+    ResponseEntity<JsonNode> verify(UUID id, String seal, String actor) {
         var headers = new HttpHeaders();
         headers.setBearerAuth(actor);
         return http.exchange("/internal/v1/funds/" + id + "/opening-seals/" + seal,
             HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
     }
 
-    private ObjectNode opening(String batch, int version) throws IOException {
+    ObjectNode opening(String batch, int version) throws IOException {
         ObjectNode entry = (ObjectNode) JSON.readTree(ROOT.resolve("contracts/financial-bootstrap-v1.json").toFile())
             .at("/paths/~1api~1v1~1funds~1{fundId}~1opening-balances/post/requestBody/content/application~1json/example");
         return entry.put("openingBatchId", batch).put("batchVersion", version);
     }
 
-    private ResponseEntity<JsonNode> openingRequest(UUID fund, String suffix, String token, UUID key, JsonNode body) {
+    ResponseEntity<JsonNode> openingRequest(UUID fund, String suffix, String token, UUID key, JsonNode body) {
         var headers = new HttpHeaders();
         headers.setBearerAuth(token);
         if (key != null) headers.set("Idempotency-Key", key.toString());
@@ -857,5 +865,187 @@ class SubmissionTest {
         assertThat(verify(id, sealId, INBOUND).getBody()).isEqualTo(result.getBody());
         db.update("update fund_accounts set opening_net=opening_net+1 where fund_id=?", id);
         assertThat(verify(id, sealId, INBOUND).getBody().path("code").asText()).isEqualTo("UNBALANCED");
+    }
+
+    private void assertHidden(ResponseEntity<JsonNode> response) {
+        assertThat(response.getStatusCode().value()).isEqualTo(404);
+        var body = response.getBody();
+        assertThat(body.size()).isEqualTo(3);
+        assertThat(body.path("code").asText()).isEqualTo("NOT_FOUND");
+        assertThat(body.path("message").asText()).isEqualTo("Resource not found.");
+        assertThat(body.hasNonNull("traceId")).isTrue();
+    }
+
+    @Test
+    void twoFundOpeningReviewAndActivationAreIndependent() throws Exception {
+        try (var pair = new TwoFundFixture(this)) {
+            var a = pair.a;
+            var b = pair.b;
+            a.prepare();
+            b.prepare();
+            assertThat(a.batch).isNotEqualTo(b.batch);
+            // The same signed actor is Admin in A and Member in B.
+            var mineA = ok(a.get(ADMIN, "opening-balances/" + a.batch));
+            var mineB = ok(b.get(ADMIN, "opening-balances/" + b.batch));
+            assertThat(mineA.at("/member/membershipId").asText()).endsWith("0013");
+            assertThat(mineB.at("/member/membershipId").asText()).endsWith("0022");
+            assertThat(mineA.path("rosterVersion").asInt()).isOne();
+            assertThat(mineB.path("rosterVersion").asInt()).isEqualTo(7);
+            assertHidden(b.get(ADMIN, "opening-balances/" + a.batch));
+            assertHidden(a.get(OUTSIDER, "opening-balances/" + a.batch));
+            assertHidden(b.agree(a.batch, ADMIN, UUID.randomUUID()));
+            assertHidden(a.seal(b.batch, ADMIN, UUID.randomUUID()));
+            assertThat(b.seal(b.batch, ADMIN, UUID.randomUUID()).getStatusCode().value()).isEqualTo(403);
+            a.finishReview();
+            a.startLive();
+            a.assertBalances(false);
+            assertHidden(b.get(ADMIN, "dashboard"));
+            assertThat(ok(b.get(ADMIN, "opening-balances/" + b.batch)).path("confirmed").asBoolean()).isFalse();
+            assertThat(db.queryForObject("select count(*) from opening_confirmations where fund_id=?",
+                Integer.class, b.id)).isZero();
+            assertThat(db.queryForObject("select count(*) from ledger_entries where fund_id=?",
+                Integer.class, b.id)).isZero();
+            b.finishReview();
+            assertHidden(b.verify(a.receipt));
+            assertHidden(a.verify(b.receipt));
+            assertThat(ok(a.verify(a.receipt))).isEqualTo(a.receipt);
+            b.startLive();
+            assertHidden(a.get(OUTSIDER, "dashboard"));
+            assertHidden(b.get(MEMBER, "payments"));
+            assertHidden(b.get(MEMBER, "ledger"));
+            b.unavailable = true;
+            assertThat(b.get(ADMIN, "dashboard").getStatusCode().value()).isEqualTo(503);
+            a.assertBalances(false);
+            b.unavailable = false;
+            b.assertBalances(false);
+        }
+    }
+
+    @Test
+    void twoFundPaymentKeysReferencesAndAllocationsStayScoped() throws Exception {
+        try (var pair = new TwoFundFixture(this)) {
+            var a = pair.a;
+            var b = pair.b;
+            a.activate();
+            b.activate();
+            var first = ok(a.submit(70000));
+            var second = ok(b.submit(50000));
+            String paymentA = first.get("id").asText(), paymentB = second.get("id").asText();
+            assertThat(paymentA).isNotEqualTo(paymentB);
+            assertThat(ok(a.submit(70000))).isEqualTo(first);
+            assertThat(ok(b.submit(50000))).isEqualTo(second);
+            assertThat(a.submit(50000).getBody().path("code").asText()).isEqualTo("KEY_CONFLICT");
+            var viewA = ok(a.get(ADMIN, "payments")).get("items");
+            var viewB = ok(b.get(ADMIN, "payments")).get("items");
+            assertThat(viewA.size()).isOne();
+            assertThat(viewB.size()).isOne();
+            assertThat(viewA.at("/0/id").asText()).isEqualTo(paymentA);
+            assertThat(viewB.at("/0/id").asText()).isEqualTo(paymentB);
+            assertHidden(b.confirm(paymentA));
+            assertHidden(a.confirm(paymentB));
+            assertThat(confirm(ADMIN, b.id.toString(), paymentB, value("confirmKey")).getStatusCode().value())
+                .isEqualTo(403);
+            a.assertBalances(false);
+            b.assertBalances(false);
+            var confirmedA = ok(a.confirm(paymentA));
+            a.assertBalances(true);
+            b.assertBalances(false);
+            assertThat(ok(b.get(ADMIN, "payments")).at("/items/0/status").asText()).isEqualTo("SUBMITTED");
+            var confirmedB = ok(b.confirm(paymentB));
+            assertThat(ok(a.confirm(paymentA))).isEqualTo(confirmedA);
+            assertThat(ok(b.confirm(paymentB))).isEqualTo(confirmedB);
+            assertHidden(b.confirm(paymentA));
+            for (var group : List.of(a, b)) {
+                group.assertBalances(true);
+                assertThat(ok(group.verify(group.receipt))).isEqualTo(group.receipt);
+                assertThat(db.queryForObject("select count(*) from operations where fund_id=?", Integer.class,
+                    group.id)).isEqualTo(7);
+                assertThat(db.queryForList("""
+                    SELECT p.id FROM payments p
+                    JOIN payment_allocations x ON (x.fund_id,x.payment_id)=(p.fund_id,p.id)
+                    JOIN charges c ON (c.fund_id,c.id)=(x.fund_id,x.charge_id)
+                    JOIN ledger_entries l ON (l.fund_id,l.id)=(x.fund_id,x.ledger_entry_id)
+                    WHERE p.fund_id=? AND p.membership_id=c.membership_id AND p.membership_id=l.membership_id
+                        AND p.id=l.source_id AND p.amount=x.amount AND p.amount=c.paid_amount
+                        AND p.amount=l.amount AND p.status='CONFIRMED'
+                    """, UUID.class, group.id)).containsExactly(UUID.fromString(group == a ? paymentA : paymentB));
+            }
+        }
+    }
+
+    @Test
+    void twoFundBlockedConfirmationAndRollbackDoNotBlockTheOtherFund() throws Exception {
+        try (var pair = new TwoFundFixture(this);
+             var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = pair.a;
+            var b = pair.b;
+            a.activate();
+            b.activate();
+            String paymentA = ok(a.submit(70000)).get("id").asText();
+            String paymentB = ok(b.submit(50000)).get("id").asText();
+            // Inject a one-paisa mismatch only in A. Prove B commits before A can take its lock.
+            db.update("UPDATE fund_accounts SET cash=cash+1 WHERE fund_id=?", a.id);
+            Future<ResponseEntity<JsonNode>> pendingA;
+            try (var lock = db.getDataSource().getConnection()) {
+                lock.setAutoCommit(false);
+                try (var statement = lock.prepareStatement("SELECT id FROM fund_accounts WHERE fund_id=? FOR UPDATE")) {
+                    statement.setObject(1, a.id);
+                    try (var row = statement.executeQuery()) {
+                        assertThat(row.next()).isTrue();
+                    }
+                    pendingA = workers.submit(() -> a.confirm(paymentA));
+                    await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                        assertThat(db.queryForObject("""
+                            SELECT count(*) FROM pg_stat_activity
+                            WHERE datname=current_database() AND usename=current_user
+                                AND wait_event_type='Lock' AND query ILIKE '%fund_accounts%for update%'
+                            """, Integer.class)).isOne());
+                    var completedB = workers.submit(() -> b.confirm(paymentB))
+                        .get(10, java.util.concurrent.TimeUnit.SECONDS);
+                    assertThat(ok(completedB).get("status").asText()).isEqualTo("CONFIRMED");
+                    assertThat(pendingA.isDone()).isFalse();
+                    b.assertBalances(true);
+                } finally {
+                    lock.rollback();
+                }
+            }
+            var refused = pendingA.get();
+            assertThat(refused.getStatusCode().value()).isEqualTo(409);
+            assertThat(refused.getBody().get("code").asText()).isEqualTo("UNBALANCED");
+            assertThat(db.queryForObject("select count(*) from operations where fund_id=?", Integer.class, a.id))
+                .isEqualTo(6);
+            assertThat(db.queryForObject("select count(*) from payment_allocations where fund_id=?",
+                Integer.class, a.id)).isZero();
+            assertThat(ok(a.get(ADMIN, "payments")).at("/items/0/status").asText()).isEqualTo("SUBMITTED");
+            db.update("UPDATE fund_accounts SET cash=cash-1 WHERE fund_id=?", a.id);
+            a.assertBalances(false);
+            b.assertBalances(true);
+            assertThat(ok(a.confirm(paymentA)).get("status").asText()).isEqualTo("CONFIRMED");
+            a.assertBalances(true);
+            b.assertBalances(true);
+        }
+    }
+
+    @Test
+    void twoFundReviewerAuthorityAndReferenceVisibilityFollowTheSelectedFund() throws Exception {
+        try (var pair = new TwoFundFixture(this)) {
+            var a = pair.a;
+            var b = pair.b;
+            a.activate();
+            b.activate();
+            assertHidden(b.submitAs(MEMBER, 50000));
+            var paymentA = ok(a.submit(70000)).get("id").asText();
+            // B's Admin is the payer. The shared actor has no review assignment in B.
+            var paymentB = ok(b.submitAs(OUTSIDER, 50000)).get("id").asText();
+            assertThat(ok(a.get(ADMIN, "payments")).at("/items/0/upiRef").asText()).isEqualTo(value("reference"));
+            assertThat(ok(b.get(ADMIN, "payments")).at("/items/0/upiRef").asText()).isEqualTo("********0123");
+            assertThat(ok(b.get(OUTSIDER, "payments")).at("/items/0/upiRef").asText()).isEqualTo(value("reference"));
+            assertThat(ok(a.confirm(paymentA)).get("status").asText()).isEqualTo("CONFIRMED");
+            var denied = confirm(ADMIN, b.id.toString(), paymentB, value("confirmKey"));
+            assertThat(denied.getStatusCode().value()).isEqualTo(403);
+            assertThat(ok(b.get(ADMIN, "payments")).at("/items/0/status").asText()).isEqualTo("SUBMITTED");
+            a.assertBalances(true);
+            b.assertBalances(false);
+        }
     }
 }
