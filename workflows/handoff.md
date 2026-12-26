@@ -318,3 +318,64 @@ P02 Create fund (7:278), Manage fund (5:230) and P01 My Funds (5:131). T12 retry
 Maven verify (9 tests), TypeScript, 11 Node tests, 13 Jest tests across the standard and targeted runs, Android bundle export, Bruno and local HTTPS checks passed. On upgraded PostgreSQL, two concurrent saves returned the same ID. A changed payload returned 409, invalid history returned 422, and neither the outsider nor the Live list exposed the draft. One synthetic Setup fund was created. See apps/mobile/README.md and contracts/setup-v1.md to repeat.
 
 The app tests simulate native connectivity and transport. Device walkthrough, fresh database installation and the opt-in M7 payment demo were not run. Retry keys last for the current form. Check My Funds after an app restart.
+
+## B1-O5 · Financial integration and two-fund isolation · omkar/b1-o5-two-fund-isolation
+
+Omkar · P01 frame 28, P02 frames 61–64 and 89, P05 frames 2–5, 11 and 33.
+Based on #21. All code changes are in Financial tests. Both groups share one
+Financial service and one PostgreSQL 17 financial_db. Actor 0003 is Admin of A
+and Member of B, with different membership IDs. Actor 0002 belongs only to A.
+Actor 0004 is Admin only in B. The roster versions are 1 and 7.
+Financial imports A's rules from the bootstrap contract and B's from the
+B1-M2 creation example. Both histories and their distinct start dates are checked.
+
+### Reproduce from the root
+
+Use JDK 21, Docker and the [O1 prerequisites](../contracts/O1.md). Omit -o
+on a cold Maven cache. The default Financial suite uses a Fund HTTP double.
+
+```powershell
+./mvnw.cmd -o -f services/financial-service/pom.xml verify
+python contracts/check.py --bru
+```
+
+To exercise the real Live access provider, package the unchanged Fund service
+first. Run the following on the same checkout. Omit the test filter to run the
+whole suite. Only the two-fund scenarios use the extra provider.
+
+```powershell
+./mvnw.cmd -o -pl services/fund-service package
+./mvnw.cmd -o -f services/financial-service/pom.xml "-Db1.liveFund=true" "-Dtest=SubmissionTest#twoFund*" test
+```
+
+The optional mode starts the Fund JAR in eclipse-temurin:21-jre on a disposable
+Testcontainers network. The test router forwards Live access over HTTPS with the
+original service and actor headers. Fund reads its own fund_db. Setup snapshots,
+activation and the injected outage remain fixtures. The harness generates private
+test keys, seeds synthetic Live rosters and inserts December charges in Financial
+because the monthly job is outside B1. No shared Compose volumes are used.
+
+### Evidence
+
+| Checkpoint in paise | A cash | A principal | A dues | B cash | B principal | B dues |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Live and both submissions pending | 400000 | 600000 | 70000 | 250000 | 0 | 50000 |
+| A confirmed, B pending | 470000 | 600000 | 0 | 250000 | 0 | 50000 |
+| Both confirmed and replayed | 470000 | 600000 | 0 | 300000 | 0 | 0 |
+
+- P02 and T12. A can go Live while B still has no confirmations or journal.
+  Foreign reviews, decisions and seals return generic 404 responses. A simulated
+  B outage returns 503 while A remains readable.
+- T11 and T12. Both funds reuse intent keys and the synthetic UPI reference.
+  Each has a separate payment, one contribution allocation, two ledger rows
+  including opening, and seven operations. Replays preserve IDs and totals.
+  Reserves, waiting exits and residual remain zero. No new advance or settlement.
+- T20. The test waits until PostgreSQL reports A blocked on a row lock. B commits
+  before that lock is released. A then rejects a one-paisa imbalance, rolls back
+  and accepts the original key after fixture correction. B stays reconciled.
+- T23. The same viewer sees the full reference as A's assigned reviewer and a
+  masked reference as B's ordinary member. B refuses their confirmation with 403.
+
+Real Setup delegation, invitation redemption, lifecycle activation, gateway and
+Android switching are separate integration points for Mangesh. No device or
+external payment is involved in these checks.
