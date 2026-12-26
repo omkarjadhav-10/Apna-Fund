@@ -17,7 +17,7 @@ class Submissions {
     }
 
     @Transactional
-    public Result record(UUID fund, UUID actor, UUID membership, UUID key,
+    public Result record(UUID fund, UUID actor, FundAccess.Snapshot payer, UUID key,
                          long paise, String reference, LocalDate paidOn) {
         if (db.queryForList("SELECT id FROM fund_accounts WHERE fund_id=? FOR UPDATE",
                             UUID.class, fund).isEmpty()) throw Problem.missing();
@@ -53,10 +53,10 @@ class Submissions {
             """, fund, actor, digest, key, result.id(), result.status(), result.amountPaise());
         int inserted = db.update("""
             INSERT INTO payments (id, fund_id, membership_id, purpose, method, amount,
-                                  upi_ref, paid_on, recorded_by, idempotency_key)
-            VALUES (?, ?, ?, 'DUES', 'UPI', ?, ?, ?, ?, ?)
+                                  upi_ref, paid_on, recorded_by, idempotency_key, payer_role)
+            VALUES (?, ?, ?, 'DUES', 'UPI', ?, ?, ?, ?, ?, ?)
             ON CONFLICT (fund_id, upi_ref) WHERE status <> 'REJECTED' DO NOTHING
-            """, result.id(), fund, membership, paise, reference, paidOn, actor, key);
+            """, result.id(), fund, payer.membershipId(), paise, reference, paidOn, actor, key, payer.role());
         if (inserted != 1)
             throw new Problem(409, "REFERENCE_CONFLICT", "Payment reference already submitted.");
         return result;

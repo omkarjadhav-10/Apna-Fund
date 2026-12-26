@@ -1,10 +1,14 @@
 package dev.apna.financial;
 
 import java.time.LocalDate;
+import java.time.Duration;
+import java.net.http.HttpClient;
+import org.springframework.boot.ssl.SslBundles;
+import org.springframework.security.oauth2.jwt.Jwt;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.*;
 
@@ -15,19 +19,24 @@ class FundAccess {
 
     private final RestClient client;
 
-    FundAccess(@Value("${fund.url}") String base, @Value("${fund.token}") String token) {
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(1000);
+    FundAccess(@Value("${fund.url}") String base, @Value("${fund.token}") String token,
+               SslBundles bundles, @Value("${fund.ssl-bundle:}") String trustBundle) {
+        var builder = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1))
+            .followRedirects(HttpClient.Redirect.NEVER);
+        if (!trustBundle.isBlank()) builder.sslContext(bundles.getBundle(trustBundle).createSslContext());
+        var http = builder.build();
+        var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(2000);
         client = RestClient.builder().baseUrl(base).requestFactory(factory)
             .defaultHeaders(h -> h.setBearerAuth(token)).build();
     }
 
-    UUID payer(UUID fund, UUID actor, LocalDate date) {
+    Snapshot lookup(UUID fund, Jwt principal, LocalDate date) {
         Snapshot access;
         try {
             access = client.get().uri("/internal/v1/funds/{fund}/access?actorId={actor}&on={date}",
-                    fund, actor, date).retrieve().body(Snapshot.class);
+                    fund, principal.getSubject(), date)
+                    .header("X-Actor-Token", principal.getTokenValue()).retrieve().body(Snapshot.class);
         } catch (HttpClientErrorException.NotFound missing) {
             throw Problem.missing();
         } catch (RestClientException failure) {
@@ -38,6 +47,6 @@ class FundAccess {
         if (!"ACTIVE".equals(access.status()) || !"LIVE".equals(access.fundStatus())
                 || !Set.of("MEMBER", "ADMIN", "VICE_ADMIN").contains(access.role())
                 || !access.effectiveRoster().contains(access.membershipId())) throw Problem.missing();
-        return access.membershipId();
+        return access;
     }
 }

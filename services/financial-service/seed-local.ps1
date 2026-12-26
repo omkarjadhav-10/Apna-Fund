@@ -3,7 +3,10 @@ $ErrorActionPreference = 'Stop'
 $container = docker compose ps -q postgres
 if ($LASTEXITCODE -or !$container) { throw 'Start the local Compose postgres service first.' }
 $changelog = Join-Path $PSScriptRoot 'src/main/resources/db/changelog'
-$settings = Get-Content .env -Raw | ConvertFrom-StringData
+$settings = @{}
+foreach ($line in Get-Content .env) {
+    if ($line -match '^FINANCIAL_MIGRATION_PASSWORD=(.*)') { $settings.FINANCIAL_MIGRATION_PASSWORD = $Matches[1] }
+}
 $previous = $env:LIQUIBASE_COMMAND_PASSWORD
 try {
     $env:LIQUIBASE_COMMAND_PASSWORD = $settings.FINANCIAL_MIGRATION_PASSWORD

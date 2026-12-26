@@ -1,0 +1,30 @@
+# Layer on the repository compose.yaml from the root. Only the gateway exposes Financial.
+services:
+  financial-service:
+    image: eclipse-temurin:21-jre
+    user: "10001:10001"
+    command: ["java", "-jar", "/app/financial.jar"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_SSL_ENABLED: "true"
+      SERVER_SSL_KEY_STORE: file:/app/financial.p12
+      SERVER_SSL_KEY_STORE_PASSWORD: ${FINANCIAL_KEYSTORE_PASSWORD:?Run Financial local setup}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/financial_db
+      FINANCIAL_RUNTIME_PASSWORD: ${FINANCIAL_RUNTIME_PASSWORD:?Run infrastructure/setup.ps1}
+      FUND_SERVICE_TOKEN: ${FUND_SERVICE_TOKEN:?Run infrastructure/setup.ps1}
+      FUND_URL: https://fund-service:8082
+      FUND_SSL_BUNDLE: fund
+      SPRING_SSL_BUNDLE_PEM_FUND_TRUSTSTORE_CERTIFICATE: file:/app/fund-service.pem
+    volumes:
+      - ./services/financial-service/target/financial-service-0.1.0-SNAPSHOT.jar:/app/financial.jar:ro
+      - ./.local/financial.p12:/app/financial.p12:ro
+      - ./.local/fund-service.pem:/app/fund-service.pem:ro
+      - ./.local/signing.pem:/app/signing.pem:ro
+  gateway:
+    environment:
+      SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_HTTPCLIENT_SSL_TRUSTEDX509CERTIFICATES_2: file:/app/financial.pem
+    volumes:
+      - ./.local/financial.pem:/app/financial.pem:ro
