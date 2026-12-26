@@ -1,0 +1,129 @@
+package dev.apna.financial;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.time.*;
+import java.util.UUID;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.*;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.*;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+class BootstrapController {
+    private final FundAccess access;
+    private final BootstrapService service;
+    private final JwtDecoder decoder;
+    private final Clock clock;
+
+    BootstrapController(FundAccess access, BootstrapService service, JwtDecoder decoder, Clock clock) {
+        this.access = access;
+        this.service = service;
+        this.decoder = decoder;
+        this.clock = clock;
+    }
+
+    @PostMapping("/internal/v1/funds/{fundId}/bootstrap")
+    @ResponseStatus(HttpStatus.CREATED)
+    JsonNode bootstrap(@PathVariable String fundId,
+            @RequestHeader(value = "X-Actor-Token", required = false) String delegated,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody JsonNode body) {
+        Jwt actor;
+        try {
+            if (delegated == null || delegated.isBlank()) throw new JwtException("Missing delegation");
+            actor = decoder.decode(delegated);
+        } catch (JwtException invalid) {
+            throw new Problem(401, "UNAUTHENTICATED", "Authentication required.");
+        }
+        UUID fund = uuid(fundId), operation = uuid(key);
+        UUID subject = uuid(actor.getSubject());
+        if (!subject.equals(uuid(body.path("actorId").textValue())))
+            throw new Problem(403, "FORBIDDEN", "Invalid delegation.");
+        LocalDate today = LocalDate.now(clock);
+        validate(body, today);
+        var admin = access.setupAdmin(fund, actor, today);
+        return service.bootstrap(fund, subject, operation, body, admin);
+    }
+
+    @PostMapping("/api/v1/funds/{fundId}/opening-balances/{id}/seal")
+    JsonNode seal(@PathVariable String fundId, @PathVariable String id,
+            @AuthenticationPrincipal Jwt actor,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody JsonNode body) {
+        UUID fund = uuid(fundId), batch = uuid(id), operation = uuid(key);
+        if (body.size() != 2) throw invalid();
+        number(body, "batchVersion", 1, Long.MAX_VALUE);
+        number(body, "rosterVersion", 1, Long.MAX_VALUE);
+        var admin = access.setupAdmin(fund, actor, LocalDate.now(clock));
+        return service.seal(fund, batch, uuid(actor.getSubject()), operation, body, admin);
+    }
+
+    @GetMapping("/internal/v1/funds/{fundId}/opening-seals/{sealId}")
+    JsonNode verify(@PathVariable String fundId, @PathVariable String sealId) {
+        return service.receipt(uuid(fundId), uuid(sealId));
+    }
+
+    private static void validate(JsonNode body, LocalDate today) {
+        number(body, "rosterVersion", 1, Long.MAX_VALUE);
+        LocalDate start = LocalDate.parse(body.path("startDate").asText());
+        var periods = body.path("contributionPeriods");
+        if (body.size() != 5 || start.isAfter(today) || start.getYear() < 1
+                || !periods.isArray() || periods.isEmpty()) throw invalid();
+        YearMonth previous = null;
+        for (var period : periods) {
+            YearMonth month = YearMonth.parse(period.path("fromMonth").asText());
+            if (period.size() != 2 || month.getYear() > 9999
+                    || (previous == null ? !month.equals(YearMonth.from(start)) : !month.isAfter(previous)))
+                throw invalid();
+            money(period.path("monthlyContributionPaise"));
+            previous = month;
+        }
+        var rules = body.path("rules");
+        if (rules.size() != 7) throw invalid();
+        number(rules, "interestRateBps", 0, Integer.MAX_VALUE);
+        number(rules, "maxLoanMonths", 1, Integer.MAX_VALUE);
+        number(rules, "deadlineDay", 1, 31);
+        number(rules, "graceDays", 0, Integer.MAX_VALUE);
+        money(rules.path("loanLimitPaise"));
+        money(rules.path("dailyPenaltyPaise"));
+        if (!rules.path("monthlyPenaltyCapPaise").isNull()) money(rules.path("monthlyPenaltyCapPaise"));
+    }
+
+    private static void number(JsonNode parent, String field, long min, long max) {
+        var n = parent.path(field);
+        if (!n.isIntegralNumber() || !n.canConvertToLong() || n.longValue() < min || n.longValue() > max)
+            throw invalid();
+    }
+
+    private static void money(JsonNode value) {
+        if (!value.isTextual() || !value.textValue().matches("0|[1-9][0-9]{0,18}")) throw invalid();
+        Long.parseLong(value.textValue());
+    }
+
+    private static UUID uuid(String raw) {
+        if (raw == null || !UUID.fromString(raw).toString().equalsIgnoreCase(raw)) throw invalid();
+        return UUID.fromString(raw);
+    }
+
+    private static Problem invalid() {
+        return new Problem(422, "VALIDATION_FAILED", "Invalid setup data.");
+    }
+
+    @ExceptionHandler(Problem.class)
+    ResponseEntity<PaymentController.Failure> problem(Problem error) {
+        return ResponseEntity.status(error.status)
+            .body(new PaymentController.Failure(error.code, error.getMessage(), UUID.randomUUID()));
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, DateTimeException.class, HttpMessageNotReadableException.class})
+    ResponseEntity<PaymentController.Failure> badInput() {
+        return problem(invalid());
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    ResponseEntity<PaymentController.Failure> unavailable() {
+        return problem(Problem.unavailable());
+    }
+}

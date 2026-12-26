@@ -143,3 +143,49 @@ Mangesh / Omkar, base bbc12ca. P05 Submitted (3:173) and Verify payment (5:328) 
 Follow docs/LOCAL_SETUP.md, Member and reviewer. The opt-in app test passed on two fresh local stacks using separate Member and Admin sessions through HTTPS Gateway, Identity, Fund, Financial and PostgreSQL. Member submitted the O1 fixture and had no confirmation control. Admin refreshed and confirmed. After fund reselection both saw one contribution, ₹700 cash and total, zero dues and an empty queue via --verify. Both signed out. Entry 9fbde8be-599c-485e-ae02-40c745cd9324 survived the four-service restart. The second run returned 8fac001e-3dfe-4224-b4c5-b4fb58dfd465. No request trace IDs were captured.
 
 TypeScript, 11 Node tests, 9 standard Jest tests, the live app test, Fund access probe and Android Hermes bundle export passed. The live test substitutes native storage, network state, HTTPS transport and UUIDs and uses local Google fixtures. No real payments. Two simultaneous Android devices and live Google sign-in remain unverified. One AVD was configured and no physical devices were connected.
+
+## B1-O2 · Financial bootstrap · omkar/b1-o2-financial-bootstrap
+
+Omkar · P02 frames 55, 61–64 and 89. Peer integration with Mangesh on Fund.
+See [B1-O1](../contracts/B1-O1.md) and the [HTTP contract](../contracts/financial-bootstrap-v1.json).
+Changes stay in Financial, its fixtures and this handoff.
+
+- Set Financial property `financial.bootstrap-token` privately for inbound Fund calls.
+  An empty value disables private calls. Use a separate credential from the outbound
+  `FUND_SERVICE_TOKEN`. Bruno uses `bootstrapServiceToken` for the inbound credential.
+  Bootstrap also requires the raw delegated Admin JWT in `X-Actor-Token`, matching
+  actorId. The seal action uses the Admin JWT as bearer. Verification accepts only
+  the Fund service credential. Keep both internal paths private.
+- Financial checks Active Setup Admin and the IST roster via Fund before locking.
+  It stores the real start date and ordered effective months. A period ends when
+  the next starts. Only contribution varies in the bootstrap history supplied by B1-O1.
+- Use one UUID key per intent. The existing operations constraint reserves a key
+  per fund. Changed actor, route, target or canonical JSON returns 409 KEY_CONFLICT.
+  Retry an unknown outcome unchanged. Duplicate creation with a fresh key returns
+  409 ALREADY_BOOTSTRAPPED. Sealing requires the reviewed cutoff, matching versions,
+  balanced totals and the exact set of confirming membership IDs.
+- Apply Liquibase `omkar:b1-o2-01` after the payment schema. Correct forward with
+  another changeset. Leave existing accounts and posted history intact.
+
+| PostgreSQL test checkpoint | Cash | Principal | Opening net | Opening journal delta |
+| --- | ---: | ---: | ---: | ---: |
+| New draft or refused seal | 0 | 0 | 0 | 0 |
+| Confirmed zero opening | 0 | 0 | 0 | 0 |
+| Reviewed nonzero opening | 400000 | 600000 | 1000000 | 1000000 |
+| Identical replay | 400000 | 600000 | 1000000 | 0 |
+
+All values in paise. No charges, reserves, advances, settlements or residual changes.
+The OPENING entry records the baseline at cutoff. It is excluded from later flows.
+No payment date or transfer is involved.
+
+Run `./mvnw.cmd -o -f services/financial-service/pom.xml verify` with a warm cache
+and Docker. Twelve tests passed on disposable PostgreSQL 17, including T11/T12
+regression, parallel creation, retry, one-paisa imbalance refusal (T20), role checks
+and generic foreign-seal 404 (T23). The tests use a signed fixture JWT, an HTTP
+Fund double and migration-owner staging of reviewed amounts and confirmations.
+
+**Integration pending.** Current Fund access only serves Live. The proposed Setup
+snapshot, initial Admin and offline consent need agreement with Fund. The review
+writer must lock the account before changing a draft and invalidate confirmations
+on edits. It is outside this slice. Do not enable concurrent roster changes without
+the Fund permit protocol. Gateway, device and Fund go-live remain unverified.

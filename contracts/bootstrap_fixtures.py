@@ -28,7 +28,7 @@ def fixtures(ops, paths, example, check, seed):
 
     cases = {}
 
-    def add(name, status, *, body=None, token="serviceToken", fund=None, batch=None,
+    def add(name, status, *, body=None, token="bootstrapServiceToken", fund=None, batch=None,
             error=None, key=None):
         method, path = paths[name]
         path = path.format(fundId=fund or receipt["fundId"], id=batch or receipt["openingBatchId"],
@@ -38,7 +38,7 @@ def fixtures(ops, paths, example, check, seed):
             if body is None:
                 body = media["example"]
             check(media["schema"], body)
-            header, = (p for p in ops[name]["parameters"] if p["in"] == "header")
+            header, = (p for p in ops[name]["parameters"] if p["name"] == "Idempotency-Key")
             assert header["name"] == "Idempotency-Key"
             key = key or header["example"]
             check(header["schema"], key)
@@ -73,6 +73,8 @@ def fixtures(ops, paths, example, check, seed):
 def exercise(cases, variables):
     for (method, path, token, key, body), expected in cases.items():
         headers = {"Authorization": "Bearer " + variables[token]}
+        if path.endswith("/bootstrap"):
+            headers["X-Actor-Token"] = variables["adminToken"]
         if key:
             headers.update({"Idempotency-Key": key, "Content-Type": "application/json"})
         # Repeat successful writes verbatim to check the mock replay contract.

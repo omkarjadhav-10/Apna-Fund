@@ -32,6 +32,17 @@ class FundAccess {
     }
 
     Snapshot lookup(UUID fund, Jwt principal, LocalDate date) {
+        return lookup(fund, principal, date, "LIVE");
+    }
+
+    Snapshot setupAdmin(UUID fund, Jwt principal, LocalDate date) {
+        Snapshot access = lookup(fund, principal, date, "SETUP");
+        if (!"ADMIN".equals(access.role()))
+            throw new Problem(403, "FORBIDDEN", "Setup Admin required.");
+        return access;
+    }
+
+    private Snapshot lookup(UUID fund, Jwt principal, LocalDate date, String phase) {
         Snapshot access;
         try {
             access = client.get().uri("/internal/v1/funds/{fund}/access?actorId={actor}&on={date}",
@@ -44,7 +55,7 @@ class FundAccess {
         }
         if (access == null || access.membershipId() == null || access.effectiveRoster() == null
                 || access.rosterVersion() < 1 || access.role() == null) throw Problem.unavailable();
-        if (!"ACTIVE".equals(access.status()) || !"LIVE".equals(access.fundStatus())
+        if (!"ACTIVE".equals(access.status()) || !phase.equals(access.fundStatus())
                 || !Set.of("MEMBER", "ADMIN", "VICE_ADMIN").contains(access.role())
                 || !access.effectiveRoster().contains(access.membershipId())) throw Problem.missing();
         return access;

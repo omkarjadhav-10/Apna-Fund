@@ -166,3 +166,58 @@ GRANT SELECT, INSERT ON payment_allocations TO financial_runtime;
 -- Snapshot the authenticated payer role for the fixed week-one roster.
 ALTER TABLE payments ADD COLUMN payer_role text CHECK (payer_role IN ('MEMBER','ADMIN','VICE_ADMIN'));
 GRANT INSERT (payer_role) ON payments TO financial_runtime;
+
+--changeset omkar:b1-o2-01 dbms:postgresql
+CREATE TABLE fund_rules (
+    fund_id uuid NOT NULL REFERENCES fund_accounts(fund_id),
+    version integer NOT NULL CHECK (version > 0),
+    effective_from date NOT NULL CHECK (extract(day FROM effective_from) = 1),
+    contribution bigint NOT NULL CHECK (contribution >= 0),
+    interest_rate_bps integer NOT NULL CHECK (interest_rate_bps >= 0),
+    loan_limit bigint NOT NULL CHECK (loan_limit >= 0),
+    max_loan_months integer NOT NULL CHECK (max_loan_months > 0),
+    deadline_day integer NOT NULL CHECK (deadline_day BETWEEN 1 AND 31),
+    grace_days integer NOT NULL CHECK (grace_days >= 0),
+    penalty_per_day bigint NOT NULL CHECK (penalty_per_day >= 0),
+    penalty_monthly_cap bigint CHECK (penalty_monthly_cap >= 0),
+    PRIMARY KEY (fund_id, version),
+    UNIQUE (fund_id, effective_from)
+);
+CREATE TABLE opening_batches (
+    fund_id uuid PRIMARY KEY REFERENCES fund_accounts(fund_id),
+    id uuid NOT NULL UNIQUE,
+    start_date date NOT NULL,
+    version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
+    roster_version bigint NOT NULL CHECK (roster_version > 0),
+    cutoff date,
+    cash bigint NOT NULL DEFAULT 0 CHECK (cash >= 0),
+    principal bigint NOT NULL DEFAULT 0 CHECK (principal >= 0),
+    declared_net bigint NOT NULL DEFAULT 0 CHECK (declared_net >= 0),
+    UNIQUE (fund_id, id, version, roster_version)
+);
+-- The review workflow supplies version-bound confirmations. No automatic consent.
+CREATE TABLE opening_confirmations (
+    fund_id uuid NOT NULL,
+    batch_id uuid NOT NULL,
+    batch_version bigint NOT NULL,
+    roster_version bigint NOT NULL,
+    membership_id uuid NOT NULL,
+    PRIMARY KEY (fund_id, batch_id, batch_version, roster_version, membership_id),
+    FOREIGN KEY (fund_id, batch_id, batch_version, roster_version)
+        REFERENCES opening_batches(fund_id, id, version, roster_version)
+);
+CREATE TABLE opening_seals (
+    fund_id uuid PRIMARY KEY,
+    id uuid NOT NULL UNIQUE,
+    batch_id uuid NOT NULL,
+    batch_version bigint NOT NULL,
+    roster_version bigint NOT NULL,
+    cutoff date NOT NULL,
+    sealed_at timestamptz NOT NULL,
+    opening_net bigint NOT NULL CHECK (opening_net >= 0),
+    FOREIGN KEY (fund_id, batch_id, batch_version, roster_version)
+        REFERENCES opening_batches(fund_id, id, version, roster_version)
+);
+GRANT SELECT, INSERT ON fund_rules, opening_batches, opening_seals TO financial_runtime;
+GRANT SELECT ON opening_confirmations TO financial_runtime;
+GRANT UPDATE (opening_net) ON fund_accounts TO financial_runtime;
