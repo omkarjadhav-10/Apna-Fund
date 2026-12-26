@@ -1,0 +1,53 @@
+meta {
+  name: BootstrapFinancial
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{bootstrapUrl}}/internal/v1/funds/00000000-0000-0000-0000-000000000201/bootstrap
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{serviceToken}}
+}
+
+headers {
+  Idempotency-Key: 00000000-0000-0000-0000-000000000205
+}
+
+body:json {
+  {
+    "actorId": "00000000-0000-0000-0000-000000000003",
+    "startDate": "2026-01-01",
+    "rosterVersion": 1,
+    "contributionPeriods": [
+      {
+        "fromMonth": "2026-01",
+        "monthlyContributionPaise": "50000"
+      },
+      {
+        "fromMonth": "2026-07",
+        "monthlyContributionPaise": "70000"
+      }
+    ],
+    "rules": {
+      "interestRateBps": 100,
+      "loanLimitPaise": "1000000",
+      "maxLoanMonths": 12,
+      "deadlineDay": 10,
+      "graceDays": 2,
+      "dailyPenaltyPaise": "5000",
+      "monthlyPenaltyCapPaise": null
+    }
+  }
+}
+
+tests {
+  test("BootstrapFinancial", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().accountId).to.equal("00000000-0000-0000-0000-000000000202");
+  });
+}

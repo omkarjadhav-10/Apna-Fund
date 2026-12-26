@@ -1,0 +1,22 @@
+meta {
+  name: ForeignSeal
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{bootstrapUrl}}/internal/v1/funds/00000000-0000-0000-0000-000000000211/opening-seals/00000000-0000-0000-0000-000000000204
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{serviceToken}}
+}
+
+tests {
+  test("ForeignSeal", function () {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().code).to.equal("NOT_FOUND");
+  });
+}

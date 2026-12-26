@@ -1,0 +1,22 @@
+meta {
+  name: GetOpeningSeal
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{bootstrapUrl}}/internal/v1/funds/00000000-0000-0000-0000-000000000201/opening-seals/00000000-0000-0000-0000-000000000204
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{serviceToken}}
+}
+
+tests {
+  test("GetOpeningSeal", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().sealId).to.equal("00000000-0000-0000-0000-000000000204");
+  });
+}

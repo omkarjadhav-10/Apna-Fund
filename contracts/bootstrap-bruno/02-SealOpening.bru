@@ -1,0 +1,33 @@
+meta {
+  name: SealOpening
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{bootstrapUrl}}/api/v1/funds/00000000-0000-0000-0000-000000000201/opening-balances/00000000-0000-0000-0000-000000000203/seal
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+headers {
+  Idempotency-Key: 00000000-0000-0000-0000-000000000206
+}
+
+body:json {
+  {
+    "batchVersion": 2,
+    "rosterVersion": 1
+  }
+}
+
+tests {
+  test("SealOpening", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().sealId).to.equal("00000000-0000-0000-0000-000000000204");
+  });
+}
