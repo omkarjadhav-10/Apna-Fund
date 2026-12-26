@@ -23,6 +23,23 @@ services:
       timeout: 3s
       retries: 20
 
+  identity-service:
+    image: eclipse-temurin:21-jre
+    user: "10001:10001"
+    command: ["java", "-jar", "/app/identity.jar"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      IDENTITY_RUNTIME_PASSWORD: ${IDENTITY_RUNTIME_PASSWORD:?Run infrastructure/setup.ps1}
+      IDENTITY_MIGRATION_PASSWORD: ${IDENTITY_MIGRATION_PASSWORD:?Run infrastructure/setup.ps1}
+      IDENTITY_KEYSTORE_PASSWORD: ${IDENTITY_KEYSTORE_PASSWORD:?Run infrastructure/setup.ps1}
+    volumes:
+      - ./services/identity-service/target/identity-service-0.1.0-SNAPSHOT.jar:/app/identity.jar:ro
+      - ./.local/identity-service.p12:/app/identity-service.p12:ro
+      - ./.local/signing.p12:/app/signing.p12:ro
+
   gateway:
     image: eclipse-temurin:21-jre
     user: "10001:10001"
@@ -32,11 +49,14 @@ services:
     environment:
       GATEWAY_KEYSTORE: file:/app/gateway.p12
       GATEWAY_KEYSTORE_PASSWORD: ${GATEWAY_KEYSTORE_PASSWORD:?Run infrastructure/setup.ps1}
+      SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_HTTPCLIENT_SSL_TRUSTEDX509CERTIFICATES_0: file:/app/identity-service.pem
       IDENTITY_URL: https://identity-service:8081
       FUND_URL: https://fund-service:8082
       FINANCIAL_URL: https://financial-service:8083
     volumes:
       - ./gateway/target/gateway-0.1.0-SNAPSHOT.jar:/app/gateway.jar:ro
+      - ./.local/signing.pem:/app/signing.pem:ro
+      - ./.local/identity-service.pem:/app/identity-service.pem:ro
       - ./.local/gateway.p12:/app/gateway.p12:ro
 
 volumes:

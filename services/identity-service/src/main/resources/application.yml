@@ -1,0 +1,16 @@
+server:
+  port: 8081
+  ssl:
+    key-store: file:/app/identity-service.p12
+    key-store-password: ${IDENTITY_KEYSTORE_PASSWORD}
+    key-store-type: PKCS12
+
+spring:
+  datasource:
+    url: jdbc:postgresql://postgres:5432/identity_db
+    username: identity_runtime
+    password: ${IDENTITY_RUNTIME_PASSWORD}
+  liquibase:
+    user: identity_migration
+    password: ${IDENTITY_MIGRATION_PASSWORD}
+    change-log: classpath:db/identity.sql
