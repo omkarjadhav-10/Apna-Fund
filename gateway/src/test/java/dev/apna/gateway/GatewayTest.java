@@ -19,6 +19,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "server.ssl.enabled=false")
 class GatewayTest {
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    org.springframework.security.oauth2.jwt.ReactiveJwtDecoder decoder;
+
     @Autowired WebTestClient client;
     @Autowired RouteLocator routes;
 

@@ -28,3 +28,26 @@ if (!(Test-Path '.local/gateway.p12')) {
         Remove-Item Env:APNA_STORE_PASS -ErrorAction SilentlyContinue
     }
 }
+
+$settings = Get-Content '.env' -Raw | ConvertFrom-StringData
+if (!$settings.IDENTITY_KEYSTORE_PASSWORD) {
+    $settings.IDENTITY_KEYSTORE_PASSWORD = [guid]::NewGuid().ToString('N')
+    Add-Content -Encoding ascii .env "IDENTITY_KEYSTORE_PASSWORD=$($settings.IDENTITY_KEYSTORE_PASSWORD)"
+}
+$env:APNA_STORE_PASS = $settings.IDENTITY_KEYSTORE_PASSWORD
+try {
+    foreach ($alias in 'identity-service', 'signing') {
+        $store = ".local/$alias.p12"
+        if (!(Test-Path $store)) {
+            & "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -alias $alias -keyalg RSA -keysize 3072 `
+                -storetype PKCS12 -keystore $store -storepass:env APNA_STORE_PASS `
+                -validity 365 -dname "CN=$alias" -ext "SAN=dns:$alias"
+            if ($LASTEXITCODE) { throw "Failed to generate $alias" }
+        }
+        & "$env:JAVA_HOME\bin\keytool.exe" -exportcert -rfc -alias $alias -keystore $store `
+            -storepass:env APNA_STORE_PASS -file ".local/$alias.pem"
+        if ($LASTEXITCODE) { throw "Failed to export $alias" }
+    }
+} finally {
+    Remove-Item Env:APNA_STORE_PASS -ErrorAction SilentlyContinue
+}

@@ -1,6 +1,6 @@
 # Local setup and Bruno runbook
 
-M1 provides the Maven build, HTTPS gateway and isolated PostgreSQL databases. The four service applications and Android client follow in later slices.
+M1 provides the Maven build, HTTPS gateway and isolated PostgreSQL databases. M2 adds Identity. Fund, Financial, Notification and the Android client follow in later slices.
 
 ## Workstation
 
@@ -31,6 +31,16 @@ curl.exe --retry 20 --retry-all-errors --retry-delay 3 --cacert .local/gateway.p
 Allow time for Java startup. Expect eight successful role checks and gateway status UP. Restart the gateway after rebuilding the mounted jar. Use `docker compose stop` to retain data. Initialization runs only on an empty volume. Preserve the project name and credentials across restarts. For a fresh database use a new project name after stopping the old stack. For existing data apply reviewed privilege corrections and rotate passwords in PostgreSQL before updating the corresponding local values.
 
 Each service uses its own database on postgres:5432 inside Compose. For example, Financial uses financial_db with financial_migration for Liquibase and financial_runtime for application traffic. Read the two passwords from FINANCIAL_MIGRATION_PASSWORD and FINANCIAL_RUNTIME_PASSWORD. Apply the same naming convention to Identity, Fund and Notification. Only pass the matching credentials to each service. The gateway uses no database credentials.
+
+## M2 local identity
+
+Run the M1 setup script again on an existing checkout to generate the private Identity TLS and token signing keys. After Maven verify, run `docker compose up -d postgres identity-service gateway`. Wait for both Java services to report startup in `docker compose logs --tail 10 identity-service gateway`. From the repository root run `python infrastructure/check_identity.py` with Python 3.
+
+Compose selects the local profile. For Bruno SignIn, set googleIdToken to local-member, local-admin or local-outsider in a private environment. Their access token subjects are UUIDs ending in 0002, 0003 and 0004 respectively, with preceding digits zero. Fund determines membership and roles. Use a separate Identity database and key material for any non-fixture environment.
+
+POST /api/v1/auth/google takes an idToken. POST /api/v1/auth/refresh takes a refreshToken and returns a new pair. Replace both tokens together. POST /api/v1/auth/logout takes a refreshToken and returns 204. Discard the client tokens on logout. Access tokens expire after ten minutes. Refresh tokens expire after 30 days and can be used once. Keep tokens out of logs and Git.
+
+For M3 and O3, validate RS256 using the public signing certificate, issuer apna-identity and audience apna-api. The subject is the user UUID. Services must verify the token independently. Obtain the effective role from Fund.
 
 ## Later sprint startup target
 
