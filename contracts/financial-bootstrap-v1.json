@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "B1-O1 Financial bootstrap",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "paths": {
     "/internal/v1/funds/{fundId}/bootstrap": {
@@ -24,6 +24,16 @@
               "format": "uuid"
             },
             "example": "00000000-0000-0000-0000-000000000201"
+          },
+          {
+            "in": "header",
+            "name": "X-Actor-Token",
+            "required": true,
+            "description": "Delegated Admin access JWT without the Bearer prefix. Subject must equal actorId.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           {
             "in": "header",

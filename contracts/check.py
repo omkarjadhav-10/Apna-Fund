@@ -80,7 +80,7 @@ assert set(example("FundAccess", 404)) == {"code", "message", "traceId"}
 
 # Throwaway placeholders for a single local run. Never load real credentials.
 variables = dict(seed)
-for key in ("googleIdToken", "memberToken", "adminToken", "serviceToken", "outsiderToken"):
+for key in ("googleIdToken", "memberToken", "adminToken", "serviceToken", "bootstrapServiceToken", "outsiderToken"):
     variables[key] = secrets.token_hex(16)
 fund = "/funds/" + seed["fundId"]
 payment = example("Submit", 201)["id"]
@@ -135,9 +135,10 @@ class Mock(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if self.server.mode == "bootstrapUrl":
             assert not url.query
-            token = next((k for k in ("serviceToken", "adminToken", "memberToken", "outsiderToken")
+            token = next((k for k in ("bootstrapServiceToken", "adminToken", "memberToken", "outsiderToken")
                           if self.headers.get("Authorization") == "Bearer " + variables[k]), None)
-            if token is None:
+            if token is None or (url.path.endswith("/bootstrap")
+                                 and self.headers.get("X-Actor-Token") != variables["adminToken"]):
                 return self.respond(401, example("BootstrapFinancial", 401))
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "null")
             signature = (self.command, url.path, token, self.headers.get("Idempotency-Key"),
