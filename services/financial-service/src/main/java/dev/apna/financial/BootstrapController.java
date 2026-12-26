@@ -1,5 +1,7 @@
 package dev.apna.financial;
 
+import static dev.apna.financial.SetupFields.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.*;
 import java.util.UUID;
@@ -47,6 +49,37 @@ class BootstrapController {
         return service.bootstrap(fund, subject, operation, body, admin);
     }
 
+    @PostMapping("/api/v1/funds/{fundId}/opening-balances")
+    JsonNode enter(@PathVariable String fundId, @AuthenticationPrincipal Jwt actor,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody JsonNode body) {
+        UUID fund = uuid(fundId), operation = uuid(key);
+        LocalDate today = LocalDate.now(clock);
+        var admin = access.setupAdmin(fund, actor, today);
+        var entry = OpeningEntry.parse(body, today);
+        return service.enter(fund, uuid(actor.getSubject()), operation, body, admin, entry);
+    }
+
+    @GetMapping("/api/v1/funds/{fundId}/opening-balances/{id}")
+    JsonNode review(@PathVariable String fundId, @PathVariable String id, @AuthenticationPrincipal Jwt actor) {
+        UUID fund = uuid(fundId), batch = uuid(id);
+        var member = access.setupMember(fund, actor, LocalDate.now(clock));
+        return service.review(fund, batch, member);
+    }
+
+    @PostMapping("/api/v1/funds/{fundId}/opening-balances/{id}/confirm")
+    JsonNode confirm(@PathVariable String fundId, @PathVariable String id,
+            @AuthenticationPrincipal Jwt actor,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody JsonNode body) {
+        UUID fund = uuid(fundId), batch = uuid(id), operation = uuid(key);
+        if (body.size() != 2) throw invalid();
+        number(body, "batchVersion", 1, Long.MAX_VALUE);
+        number(body, "rosterVersion", 1, Long.MAX_VALUE);
+        var member = access.setupMember(fund, actor, LocalDate.now(clock));
+        return service.confirm(fund, batch, uuid(actor.getSubject()), operation, body, member);
+    }
+
     @PostMapping("/api/v1/funds/{fundId}/opening-balances/{id}/seal")
     JsonNode seal(@PathVariable String fundId, @PathVariable String id,
             @AuthenticationPrincipal Jwt actor,
@@ -91,33 +124,13 @@ class BootstrapController {
         if (!rules.path("monthlyPenaltyCapPaise").isNull()) money(rules.path("monthlyPenaltyCapPaise"));
     }
 
-    private static void number(JsonNode parent, String field, long min, long max) {
-        var n = parent.path(field);
-        if (!n.isIntegralNumber() || !n.canConvertToLong() || n.longValue() < min || n.longValue() > max)
-            throw invalid();
-    }
-
-    private static void money(JsonNode value) {
-        if (!value.isTextual() || !value.textValue().matches("0|[1-9][0-9]{0,18}")) throw invalid();
-        Long.parseLong(value.textValue());
-    }
-
-    private static UUID uuid(String raw) {
-        if (raw == null || !UUID.fromString(raw).toString().equalsIgnoreCase(raw)) throw invalid();
-        return UUID.fromString(raw);
-    }
-
-    private static Problem invalid() {
-        return new Problem(422, "VALIDATION_FAILED", "Invalid setup data.");
-    }
-
     @ExceptionHandler(Problem.class)
     ResponseEntity<PaymentController.Failure> problem(Problem error) {
         return ResponseEntity.status(error.status)
             .body(new PaymentController.Failure(error.code, error.getMessage(), UUID.randomUUID()));
     }
 
-    @ExceptionHandler({IllegalArgumentException.class, DateTimeException.class, HttpMessageNotReadableException.class})
+    @ExceptionHandler({IllegalArgumentException.class, ArithmeticException.class, DateTimeException.class, HttpMessageNotReadableException.class})
     ResponseEntity<PaymentController.Failure> badInput() {
         return problem(invalid());
     }

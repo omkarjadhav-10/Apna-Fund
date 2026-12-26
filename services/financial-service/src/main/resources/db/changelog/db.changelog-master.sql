@@ -221,3 +221,40 @@ CREATE TABLE opening_seals (
 GRANT SELECT, INSERT ON fund_rules, opening_batches, opening_seals TO financial_runtime;
 GRANT SELECT ON opening_confirmations TO financial_runtime;
 GRANT UPDATE (opening_net) ON fund_accounts TO financial_runtime;
+
+--changeset omkar:b1-o3-01 dbms:postgresql
+ALTER TABLE opening_batches ADD UNIQUE (fund_id, id);
+ALTER TABLE opening_batches ADD COLUMN residual bigint NOT NULL DEFAULT 0;
+
+-- Append a snapshot on each edit. The batch points to the current version.
+CREATE TABLE opening_revisions (
+    fund_id uuid NOT NULL,
+    batch_id uuid NOT NULL,
+    version bigint NOT NULL CHECK (version > 1),
+    roster_version bigint NOT NULL CHECK (roster_version > 0),
+    operation_id uuid NOT NULL UNIQUE,
+    cutoff date NOT NULL,
+    cash bigint NOT NULL CHECK (cash >= 0),
+    income bigint NOT NULL CHECK (income >= 0),
+    expenses bigint NOT NULL CHECK (expenses >= 0),
+    residual bigint NOT NULL,
+    PRIMARY KEY (fund_id, batch_id, version),
+    FOREIGN KEY (fund_id, batch_id) REFERENCES opening_batches(fund_id, id),
+    FOREIGN KEY (fund_id, operation_id) REFERENCES operations(fund_id, id)
+);
+CREATE TABLE opening_members (
+    fund_id uuid NOT NULL,
+    batch_id uuid NOT NULL,
+    batch_version bigint NOT NULL,
+    membership_id uuid NOT NULL,
+    figures jsonb NOT NULL CHECK (jsonb_typeof(figures) = 'object'
+        AND (figures->>'membershipId') IS NOT NULL AND (figures->>'membershipId')::uuid = membership_id),
+    PRIMARY KEY (fund_id, batch_id, batch_version, membership_id),
+    FOREIGN KEY (fund_id, batch_id, batch_version) REFERENCES opening_revisions(fund_id, batch_id, version)
+);
+GRANT SELECT, INSERT ON opening_revisions, opening_members TO financial_runtime;
+GRANT UPDATE (version, roster_version, cutoff, cash, principal, declared_net, residual)
+    ON opening_batches TO financial_runtime;
+-- Current confirmations are invalidated before advancing the referenced batch.
+-- The actor, key, version and membership receipt remain in operations.
+GRANT INSERT, DELETE ON opening_confirmations TO financial_runtime;
