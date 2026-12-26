@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Apna Fund",
+    "slug": "apna-fund",
+    "scheme": "apnafund",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "dev.apna.fund"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "./plugins/localTls"
+    ]
+  }
+}

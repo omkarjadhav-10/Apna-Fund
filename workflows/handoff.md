@@ -60,3 +60,9 @@ Omkar owns Financial. Mangesh reviews M3 delegation and fund isolation. P05 [Pay
 
 - Financial Maven verify passed seven tests on PostgreSQL 17. T11 and T12 include concurrent retries, two competing keys, self-review refusal, reference masking and a one-paisa mismatch that rolled back the decision, allocation, charge update, journal and operation. A 10 December payment confirmed on 11 December kept 10 December as its effective date.
 - All seven public Bruno requests passed through the local HTTPS gateway with M2 Identity, M3 Fund and Financial. Two sessions returned the same contribution, including after a Financial restart. The replayed payment ID was f4b0d7da-9532-4b49-a98c-3c8067c5b878. No live Google account, real transfer or Android device was used. O5 owns the screens. The integration tests retain doubles for controlled refusal and outage cases.
+
+## M4: Add Expo Android sign-in, secure sessions and My Funds
+
+Mangesh / Omkar · P01 [Sign in 5:200](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-200) to [My Funds 5:131](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-131). Expo 54 debug client uses local Identity fixtures, Android SecureStore for refresh, and GET /funds through the HTTPS gateway. No schema, journal or operation key changes.
+
+Android 34 x86_64 emulator showed Demo Fund as Member, then returned to sign-in after logout. npm run typecheck, two session tests and Gradle assembleDebug passed. T19 partial coverage includes offline sign-out and discarding a late login. Cold startup produced a 504 and intermittent Android system ANR dialogs on the 8 GB host. The successful flow used warm services. Retry now repeats the failed login, verified by type check only. Live Google and payment screens await later integration. See apps/mobile/README.md.
