@@ -1,0 +1,13 @@
+sequenceDiagram
+    Borrower->>Financial: Request amount
+    Reviewer->>Financial: Approve eligible amount
+    Financial->>Financial: Reserve seven days and lock rate
+    Admin->>Financial: Record external disbursement
+    Financial->>Financial: Recheck limits and post cash out
+    alt Received
+    Borrower->>Financial: Acknowledge ordinary receipt
+    else Disputed
+    Borrower->>Financial: Dispute receipt
+    Financial->>Financial: Continue interest and retain posting
+    Resolver->>Financial: Vice Admin decision or majority vote
+    end

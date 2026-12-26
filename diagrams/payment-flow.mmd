@@ -1,0 +1,17 @@
+sequenceDiagram
+    Member->>Financial: Submit reference through gateway with key
+    Financial->>Fund: Verify membership
+    Financial-->>Member: SUBMITTED with unchanged balance
+    Admin->>Financial: Confirm after bank check
+    Financial->>Fund: Verify reviewer and acquire permit
+    Financial->>Financial: Lock account and verify state
+    alt Balanced
+    Financial->>Financial: Commit allocations and journal
+    Financial->>Fund: Complete permit
+    Financial->>Notification: Synchronous delivery request
+    Financial-->>Admin: CONFIRMED
+    else Imbalance
+    Financial->>Financial: Roll back
+    Financial->>Fund: Release permit
+    Financial-->>Admin: Error and trace ID
+    end

@@ -1,0 +1,97 @@
+# Android design coverage
+
+Each link targets an original frame. The design page is labelled Sahaj. Use Apna Fund in product strings. Follow [the PRD](PRD.md) for access and [business rules](BUSINESS_RULES.md) for outcomes. Outcome frames reuse the corresponding operation and must never resubmit it. Named profiles are design fixtures.
+
+| # | Frame | Story | Primary route or interaction | UI owner |
+|---|---|---|---|---|
+| 1 | [Home](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=3-15) | P04 | dashboard | Omkar |
+| 2 | [Pay](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=3-96) | P05 | payments | Omkar |
+| 3 | [UPI](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=3-130) | P05 | payments | Omkar |
+| 4 | [Reference](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=3-153) | P05 | payments | Omkar |
+| 5 | [Submitted](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=3-173) | P05 | payments | Omkar |
+| 6 | [Balances](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=3-201) | P04 | dashboard | Omkar |
+| 7 | [Members](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-2) | P03 | members | Mangesh |
+| 8 | [Member details](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-73) | P03 | members | Mangesh |
+| 9 | [My share](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-113) | P09 | ledger | Omkar |
+| 10 | [Notifications](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-147) | P13 | notifications | Omkar |
+| 11 | [Payments](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-186) | P05 | payments | Omkar |
+| 12 | [Check cash](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-218) | P06 | payments | Omkar |
+| 13 | [Loans](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-242) | P07 | loans | Omkar |
+| 14 | [Loan details](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-297) | P07 | loans | Omkar |
+| 15 | [Repay](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-329) | P08 | payments | Omkar |
+| 16 | [Repayment details](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-350) | P08 | payments | Omkar |
+| 17 | [Fund loans](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-369) | P07 | loans | Omkar |
+| 18 | [Repayment sent](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-415) | P08 | payments | Omkar |
+| 19 | [Ledger](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-431) | P06 | ledger | Omkar |
+| 20 | [Filters](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-501) | P06 | ledger | Omkar |
+| 21 | [Contributions](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-523) | P06 | ledger | Omkar |
+| 22 | [Entry](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-556) | P06 | ledger | Omkar |
+| 23 | [Reports](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-589) | P12 | reports/statement | Omkar |
+| 24 | [Statement](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-637) | P12 | reports/statement | Omkar |
+| 25 | [More](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-2) | P01 | me | Mangesh |
+| 26 | [Profile](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-76) | P01 | me | Mangesh |
+| 27 | [Leave fund](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-114) | P10 | exits | Omkar |
+| 28 | [My funds](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-131) | P01 | me | Mangesh |
+| 29 | [Invitation](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-172) | P03 | invitations | Mangesh |
+| 30 | [Sign in](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-200) | P01 | me | Mangesh |
+| 31 | [Manage fund](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-230) | P02 | funds | Mangesh |
+| 32 | [Approvals](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-296) | P06 | payments and review actions | Omkar |
+| 33 | [Verify payment](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-328) | P05 | payments | Omkar |
+| 34 | [Review loan](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-356) | P07 | loans | Omkar |
+| 35 | [Disburse](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-383) | P07 | loans | Omkar |
+| 36 | [Review exit](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-404) | P10 | exits | Omkar |
+| 37 | [Review inbox](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-434) | P06 | payments and review actions | Omkar |
+| 38 | [Admin payment](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-474) | P05 | payments | Omkar |
+| 39 | [Offline cash](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-498) | P06 | payments | Omkar |
+| 40 | [Review expense](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-522) | P09 | adjustments | Omkar |
+| 41 | [Review offset](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-546) | P09 | adjustments | Omkar |
+| 42 | [Waiting for cash](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-574) | P10 | exits | Omkar |
+| 43 | [Record](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-2) | P09 | adjustments | Omkar |
+| 44 | [Cash](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-39) | P06 | payments | Omkar |
+| 45 | [Expense](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-63) | P09 | adjustments | Omkar |
+| 46 | [Income](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-87) | P09 | adjustments | Omkar |
+| 47 | [Special settlement](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-111) | P09 | adjustments | Omkar |
+| 48 | [Reverse entry](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-141) | P06 | ledger/{id}/reverse | Omkar |
+| 49 | [People](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-158) | P03 | members | Mangesh |
+| 50 | [Invite](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-195) | P03 | invitations | Mangesh |
+| 51 | [Offline member](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-210) | P03 | members/offline | Mangesh |
+| 52 | [Vice Admin](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-225) | P11 | vice-admin | Mangesh |
+| 53 | [Waiver](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-240) | P04 | charges/{id}/waive | Omkar |
+| 54 | [Handover](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-260) | P11 | handover | Mangesh |
+| 55 | [Create fund](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-278) | P02 | funds | Mangesh |
+| 56 | [Rules](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-300) | P14 | rules | Mangesh |
+| 57 | [Edit rules](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-343) | P14 | rules | Mangesh |
+| 58 | [Setup rules](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-369) | P14 | rules | Mangesh |
+| 59 | [Penalties](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-395) | P14 | rules | Mangesh |
+| 60 | [Initial penalties](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-416) | P14 | rules | Mangesh |
+| 61 | [Opening balances](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-437) | P02 | opening-balances | Mangesh |
+| 62 | [Member opening](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-458) | P02 | opening-balances | Mangesh |
+| 63 | [Opening loan](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-486) | P02 | opening-balances | Mangesh |
+| 64 | [Balance check](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-506) | P02 | opening-balances | Mangesh |
+| 65 | [Accept handover](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-538) | P11 | handover | Mangesh |
+| 66 | [PDF preview](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-555) | P12 | reports/statement | Omkar |
+| 67 | [Borrow](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-584) | P07 | loans | Omkar |
+| 68 | [Request loan](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-608) | P07 | loans | Omkar |
+| 69 | [Receipt](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-634) | P07 | loans | Omkar |
+| 70 | [Exit estimate](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-658) | P10 | exits | Omkar |
+| 71 | [Catch-up](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-684) | P03 | payments | Omkar |
+| 72 | [Requested](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-704) | P07 | loans | Omkar |
+| 73 | [Confirmed](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-718) | P06 | payments and review actions | Omkar |
+| 74 | [Rejected](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-730) | P06 | payments and review actions | Omkar |
+| 75 | [Disputed](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-742) | P06 | payments and review actions | Omkar |
+| 76 | [Pending](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-754) | P06 | payments and review actions | Omkar |
+| 77 | [Reversed](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-766) | P06 | ledger | Omkar |
+| 78 | [Invited](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-778) | P03 | invitations | Mangesh |
+| 79 | [Added](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-790) | P03 | members/offline | Mangesh |
+| 80 | [Assigned](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-802) | P11 | vice-admin | Mangesh |
+| 81 | [Waived](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-814) | P04 | charges/{id}/waive | Omkar |
+| 82 | [Scheduled](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-826) | P14 | rules | Mangesh |
+| 83 | [Exit requested](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-838) | P10 | exits | Omkar |
+| 84 | [Member confirmed](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-850) | P02 | opening-balances | Mangesh |
+| 85 | [Asha Joshi](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-878) | P02 | opening-balances | Mangesh |
+| 86 | [Ravi Patil](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-899) | P02 | opening-balances | Mangesh |
+| 87 | [Suresh Kale](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-920) | P02 | opening-balances | Mangesh |
+| 88 | [Anil Desai](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-941) | P02 | opening-balances | Mangesh |
+| 89 | [Opening review](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-962) | P02 | opening-balances | Mangesh |
+
+Additional states to design include takeover vote, conflicted dispute vote, historical rate periods, stale read-only mode and failed synchronization.

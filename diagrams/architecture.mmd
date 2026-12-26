@@ -1,0 +1,21 @@
+flowchart TB
+    A[Android · Expo] --> G[Spring Cloud Gateway · 8080]
+    G --> I[Identity · 8081]
+    G --> F[Fund · 8082]
+    G --> L[Financial · 8083]
+    G --> N[Notification · 8084]
+    I --> Google[Google Sign-In]
+    L -->|access and roster| F
+    F -->|after commit| N
+    L -->|after commit| N
+    N --> FCM[Firebase Cloud Messaging]
+    subgraph PG[PostgreSQL 17]
+      D1[(identity_db)]
+      D2[(fund_db)]
+      D3[(financial_db)]
+      D4[(notification_db)]
+    end
+    I --> D1
+    F --> D2
+    L --> D3
+    N --> D4

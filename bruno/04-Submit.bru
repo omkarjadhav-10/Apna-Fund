@@ -1,0 +1,35 @@
+meta {
+  name: Submit
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/funds/{{fundId}}/payments
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{memberToken}}
+}
+
+headers {
+  Idempotency-Key: {{submitKey}}
+}
+
+body:json {
+  {"amountPaise":"70000","method":"UPI","purpose":"DUES","upiRef":"{{reference}}","paidOn":"{{paidOn}}"}
+}
+
+tests {
+  test("Submit returns 201", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().status).to.equal("SUBMITTED");
+    expect(res.getBody().amountPaise).to.equal("70000");
+  });
+}
+
+script:post-response {
+  if (res.getStatus() === 201) bru.setVar("paymentId", res.getBody().id);
+}

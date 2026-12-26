@@ -1,0 +1,26 @@
+erDiagram
+    users ||--o{ sessions : owns
+    users o|..o{ memberships : external_user
+    funds ||--o{ memberships : contains
+    memberships ||--o{ invitations : receives
+    memberships ||--o{ membership_periods : tracks
+    funds ||--o{ role_history : audits
+    funds ||--o{ operation_permits : serializes
+    funds ||..o| fund_accounts : external_fund
+    fund_accounts ||--o{ fund_rules : versions
+    fund_accounts ||--o{ ledger_entries : records
+    fund_accounts ||--o{ opening_batches : imports
+    memberships ||..o{ loans : external_borrower
+    memberships ||..o{ payments : external_payer
+    memberships ||..o{ exits : external_member
+    loans o|--o{ charges : accrues
+    loans ||--o{ disputes : challenges
+    charges ||--o{ waivers : adjusts
+    payments ||--o{ payment_allocations : distributes
+    charges o|--o{ payment_allocations : receives
+    loans o|--o{ payment_allocations : repays
+    ledger_entries ||--o{ income_shares : splits
+    operations ||--o{ ledger_entries : posts
+    users ||..o{ devices : external_owner
+    users ||..o{ notifications : external_recipient
+    notifications ||--o{ delivery_attempts : retries
