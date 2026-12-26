@@ -1,0 +1,34 @@
+meta {
+  name: BootstrapSavedSetup
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{bootstrapUrl}}/internal/v1/funds/00000000-0000-0000-0000-000000000201/bootstrap
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bootstrapServiceToken}}
+}
+
+headers {
+  X-Actor-Token: {{adminToken}}
+  Idempotency-Key: 00000000-0000-0000-0000-000000000205
+}
+
+body:json {
+  {
+    "actorId": "00000000-0000-0000-0000-000000000003",
+    "rosterVersion": 1
+  }
+}
+
+tests {
+  test("BootstrapSavedSetup", function () {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().accountId).to.equal("00000000-0000-0000-0000-000000000202");
+  });
+}

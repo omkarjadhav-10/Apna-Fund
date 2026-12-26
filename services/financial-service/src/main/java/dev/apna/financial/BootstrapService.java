@@ -63,9 +63,9 @@ class BootstrapService {
     }
 
     private record Batch(long version, long roster, LocalDate cutoff, long cash, long principal, long net,
-                         LocalDate start, long residual, boolean sealed) {
+                         LocalDate start, long residual, UUID sealId) {
         void requireOpen() {
-            if (sealed) throw conflict("ALREADY_SEALED");
+            if (sealId != null) throw conflict("ALREADY_SEALED");
         }
 
         void requireCurrent(JsonNode body, FundAccess.Snapshot member) {
@@ -78,11 +78,11 @@ class BootstrapService {
     private Batch current(UUID fund, UUID batch) {
         var rows = db.query("""
             SELECT version, roster_version, cutoff, cash, principal, declared_net, start_date, residual,
-                EXISTS (SELECT FROM opening_seals WHERE fund_id=b.fund_id)
+                (SELECT id FROM opening_seals WHERE fund_id=b.fund_id)
             FROM opening_batches b WHERE fund_id=? AND id=?
             """, (rs, i) -> new Batch(rs.getLong(1), rs.getLong(2), rs.getObject(3, LocalDate.class),
                 rs.getLong(4), rs.getLong(5), rs.getLong(6), rs.getObject(7, LocalDate.class),
-                rs.getLong(8), rs.getBoolean(9)), fund, batch);
+                rs.getLong(8), rs.getObject(9, UUID.class)), fund, batch);
         if (rows.isEmpty()) throw Problem.missing();
         return rows.getFirst();
     }
@@ -244,13 +244,52 @@ class BootstrapService {
                 || reviewed.residual() != b.residual() || reviewed.net() != b.net()
                 || reviewed.difference() != 0) throw conflict("UNBALANCED");
 
-        var confirmed = db.queryForList("""
-            SELECT membership_id FROM opening_confirmations
-            WHERE fund_id=? AND batch_id=? AND batch_version=? AND roster_version=?
-            """, UUID.class, fund, batch, b.version(), b.roster());
-        if (!reviewed.members().keySet().equals(new HashSet<>(confirmed)))
+        if (!reviewed.members().keySet().equals(confirmations(fund, batch, b)))
             throw conflict("CONFIRMATIONS_PENDING");
         return reviewed.members().keySet();
+    }
+
+    private Set<UUID> confirmations(UUID fund, UUID batch, Batch b) {
+        return new HashSet<>(db.queryForList("""
+            SELECT membership_id FROM opening_confirmations
+            WHERE fund_id=? AND batch_id=? AND batch_version=? AND roster_version=?
+            """, UUID.class, fund, batch, b.version(), b.roster()));
+    }
+
+    // Recover after a lost response without requiring the client to remember a batch or seal ID.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public JsonNode progress(UUID fund, FundAccess.Snapshot admin) {
+        var ids = db.queryForList("SELECT id FROM opening_batches WHERE fund_id=?", UUID.class, fund);
+        if (ids.isEmpty()) throw Problem.missing();
+        UUID batch = ids.getFirst();
+        var b = current(fund, batch);
+        var confirmed = confirmations(fund, batch, b);
+        var roster = admin.effectiveRoster();
+        long difference = Math.subtractExact(Math.addExact(b.cash(), b.principal()), b.net());
+        String status;
+        if (b.roster() != admin.rosterVersion() || !roster.containsAll(confirmed)) {
+            status = "STALE_ROSTER";
+        } else if (b.sealId() != null) {
+            if (!confirmed.equals(roster)) throw conflict("CONFIRMATIONS_PENDING");
+            verify(fund, b.sealId(), new ExpectedOpening(batch, b.version(), b.roster()));
+            status = "SEALED";
+        } else if (b.cutoff() == null) {
+            status = "DRAFT";
+        } else if (difference != 0) {
+            status = "UNBALANCED";
+        } else if (!confirmed.equals(roster)) {
+            status = "CONFIRMATIONS_PENDING";
+        } else {
+            if (!reviewedRoster(fund, batch, b).equals(roster)) throw conflict("STALE_VERSION");
+            status = "READY_TO_SEAL";
+        }
+        var result = target(batch, b.version(), b.roster()).put("fundId", fund.toString())
+            .put("currentRosterVersion", admin.rosterVersion()).put("status", status)
+            .put("differencePaise", Long.toString(difference))
+            .put("confirmedCount", confirmed.size()).put("requiredCount", roster.size());
+        if ("SEALED".equals(status)) result.put("sealId", b.sealId().toString());
+        else result.putNull("sealId");
+        return result;
     }
 
     record ExpectedOpening(UUID batch, long version, long roster) {}

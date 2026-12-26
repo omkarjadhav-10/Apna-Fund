@@ -60,6 +60,11 @@ def fixtures(ops, paths, example, check, seed):
         cases[signature] = status, result
 
     add(bootstrap, 201)
+    add(bootstrap, 201, body=dict(actorId=seed["adminId"], rosterVersion=1))
+    add("GetOpeningStatus", 200, token="adminToken")
+    add("GetOpeningStatus", 403, token="memberToken")
+    add("GetOpeningStatus", 404, token="outsiderToken")
+    assert example("GetOpeningStatus")["sealId"] == receipt["sealId"]
     add(bootstrap, 409, body=dict(setup, startDate="2026-01-02"))
     add(bootstrap, 409, key=fixture_id(307), error="ALREADY_BOOTSTRAPPED")
     add(bootstrap, 422, key=fixture_id(308),

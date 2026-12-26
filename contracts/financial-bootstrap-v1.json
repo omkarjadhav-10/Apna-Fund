@@ -2,13 +2,13 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Financial bootstrap and opening review",
-    "version": "1.3.0"
+    "version": "1.4.0"
   },
   "paths": {
     "/internal/v1/funds/{fundId}/bootstrap": {
       "post": {
         "operationId": "BootstrapFinancial",
-        "description": "Fund service delegates the Setup Admin. Create one zero account and draft batch per fund. See B1-O1.md for period and replay rules.",
+        "description": "Fund service delegates the Setup Admin. Create one zero account and draft batch per fund. See B1-O1.md for period and replay rules. Send only actorId and rosterVersion to import the delegated Admin\u2019s saved Fund Setup, or include all three financial fields as before. The effective financial payload determines replay.",
         "security": [
           {
             "fundService": []
@@ -128,10 +128,7 @@
                 "additionalProperties": false,
                 "required": [
                   "actorId",
-                  "startDate",
-                  "rosterVersion",
-                  "contributionPeriods",
-                  "rules"
+                  "rosterVersion"
                 ],
                 "properties": {
                   "actorId": {
@@ -163,7 +160,7 @@
                         },
                         "monthlyContributionPaise": {
                           "type": "string",
-                          "pattern": "^(0|[1-9][0-9]*)$"
+                          "pattern": "^[1-9][0-9]*$"
                         }
                       }
                     }
@@ -213,7 +210,19 @@
                       }
                     }
                   }
-                }
+                },
+                "oneOf": [
+                  {
+                    "maxProperties": 2
+                  },
+                  {
+                    "required": [
+                      "startDate",
+                      "contributionPeriods",
+                      "rules"
+                    ]
+                  }
+                ]
               },
               "example": {
                 "actorId": "00000000-0000-0000-0000-000000000003",
@@ -819,6 +828,132 @@
                     "loans": []
                   }
                 ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "GetOpeningStatus",
+        "description": "Setup Admin only. Recover the current batch and progress after reconnecting. Use the sealed ID for private verification by Fund. Never activates the fund.",
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fundId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000201"
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          },
+          "200": {
+            "description": "Current Setup status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "fundId",
+                    "openingBatchId",
+                    "batchVersion",
+                    "rosterVersion",
+                    "currentRosterVersion",
+                    "status",
+                    "differencePaise",
+                    "confirmedCount",
+                    "requiredCount",
+                    "sealId"
+                  ],
+                  "properties": {
+                    "fundId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "openingBatchId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "batchVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "rosterVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "currentRosterVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "DRAFT",
+                        "STALE_ROSTER",
+                        "UNBALANCED",
+                        "CONFIRMATIONS_PENDING",
+                        "READY_TO_SEAL",
+                        "SEALED"
+                      ]
+                    },
+                    "differencePaise": {
+                      "type": "string",
+                      "pattern": "^(0|-?[1-9][0-9]*)$"
+                    },
+                    "confirmedCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "requiredCount": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "sealId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    }
+                  }
+                },
+                "example": {
+                  "fundId": "00000000-0000-0000-0000-000000000201",
+                  "openingBatchId": "00000000-0000-0000-0000-000000000203",
+                  "batchVersion": 2,
+                  "rosterVersion": 1,
+                  "sealId": "00000000-0000-0000-0000-000000000204",
+                  "currentRosterVersion": 1,
+                  "status": "SEALED",
+                  "differencePaise": "0",
+                  "confirmedCount": 2,
+                  "requiredCount": 2
+                }
               }
             }
           }

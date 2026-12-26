@@ -1,0 +1,26 @@
+meta {
+  name: OpeningStatus
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{bootstrapUrl}}/api/v1/funds/00000000-0000-0000-0000-000000000201/opening-balances
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("Recover sealed Setup", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()).to.include({
+      status: "SEALED", batchVersion: 2, rosterVersion: 1,
+      confirmedCount: 2, requiredCount: 2, differencePaise: "0",
+      sealId: "00000000-0000-0000-0000-000000000204"
+    });
+  });
+}

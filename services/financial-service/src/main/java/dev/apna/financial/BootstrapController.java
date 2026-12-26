@@ -3,6 +3,7 @@ package dev.apna.financial;
 import static dev.apna.financial.SetupFields.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.*;
 import java.util.Set;
 import java.util.UUID;
@@ -46,9 +47,28 @@ class BootstrapController {
         if (!subject.equals(uuid(body.path("actorId").textValue())))
             throw new Problem(403, "FORBIDDEN", "Invalid delegation.");
         LocalDate today = LocalDate.now(clock);
-        validate(body, today);
+        number(body, "rosterVersion", 1, Long.MAX_VALUE);
+        boolean importSaved = body.size() == 2;
+        if (!importSaved) validate(body, today);
         var admin = access.setupAdmin(fund, actor, today);
+        if (importSaved) {
+            var saved = access.savedSetup(fund, actor);
+            ObjectNode effective = body.deepCopy();
+            for (String field : Set.of("startDate", "contributionPeriods", "rules")) {
+                if (!saved.hasNonNull(field)) throw Problem.unavailable();
+                effective.set(field, saved.get(field));
+            }
+            validate(effective, today);
+            body = effective;
+        }
         return service.bootstrap(fund, subject, operation, body, admin);
+    }
+
+    @GetMapping("/api/v1/funds/{fundId}/opening-balances")
+    ResponseEntity<JsonNode> progress(@PathVariable String fundId, @AuthenticationPrincipal Jwt actor) {
+        UUID fund = uuid(fundId);
+        var admin = access.setupAdmin(fund, actor, LocalDate.now(clock));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.progress(fund, admin));
     }
 
     @PostMapping("/api/v1/funds/{fundId}/opening-balances")
@@ -115,7 +135,6 @@ class BootstrapController {
     }
 
     private static void validate(JsonNode body, LocalDate today) {
-        number(body, "rosterVersion", 1, Long.MAX_VALUE);
         LocalDate start = LocalDate.parse(body.path("startDate").asText());
         var periods = body.path("contributionPeriods");
         if (body.size() != 5 || start.isAfter(today) || start.getYear() < 1
@@ -123,10 +142,10 @@ class BootstrapController {
         YearMonth previous = null;
         for (var period : periods) {
             YearMonth month = YearMonth.parse(period.path("fromMonth").asText());
-            if (period.size() != 2 || month.getYear() > 9999
+            if (period.size() != 2 || month.isAfter(YearMonth.from(today))
                     || (previous == null ? !month.equals(YearMonth.from(start)) : !month.isAfter(previous)))
                 throw invalid();
-            money(period.path("monthlyContributionPaise"));
+            if (money(period.path("monthlyContributionPaise")) == 0) throw invalid();
             previous = month;
         }
         var rules = body.path("rules");
