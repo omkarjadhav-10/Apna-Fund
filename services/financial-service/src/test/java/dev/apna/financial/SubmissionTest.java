@@ -62,6 +62,7 @@ class SubmissionTest {
         .withExposedPorts(5432)
         .waitingFor(Wait.forLogMessage(".*database system is ready to accept connections.*", 2));
     static final String INBOUND = UUID.randomUUID().toString();
+    static volatile boolean setupIsLive;
     static final AtomicInteger accessStatus = new AtomicInteger(200);
     static final HttpServer fund;
     static final JsonNode seed;
@@ -109,7 +110,7 @@ class SubmissionTest {
                         || !query.equals(exchange.getRequestURI().getQuery())
                         || !(isAdmin || MEMBER.equals(actor))) status = 404;
                 var snapshot = (ObjectNode) (isAdmin ? admin : active).deepCopy();
-                snapshot.put("fundStatus", "SETUP");
+                snapshot.put("fundStatus", setupIsLive ? "LIVE" : "SETUP");
                 byte[] body = JSON.writeValueAsBytes(snapshot);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status, body.length);
@@ -259,6 +260,7 @@ class SubmissionTest {
 
     @org.junit.jupiter.api.BeforeEach
     void resetDisposableFixture() throws Exception {
+        setupIsLive = false;
         accessStatus.set(200);
         var reset = PG.execInContainer("psql", "-U", "financial_migration", "-d", "financial_db",
             "-v", "ON_ERROR_STOP=1", "-c", """
@@ -334,6 +336,11 @@ class SubmissionTest {
 
     List<Decision> race(String id, String firstKey, String secondKey) throws Exception {
         String fund = value("fundId");
+        return race(fund, firstKey, secondKey, key -> confirm(ADMIN, fund, id, key));
+    }
+
+    List<Decision> race(String fund, String firstKey, String secondKey,
+                        java.util.function.Function<String, ResponseEntity<JsonNode>> send) throws Exception {
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
             var requests = new ArrayList<Future<Decision>>();
             try (var lock = db.getDataSource().getConnection()) {
@@ -345,7 +352,7 @@ class SubmissionTest {
                         assertThat(rows.next()).isTrue();
                     }
                     for (var key : List.of(firstKey, secondKey)) {
-                        requests.add(workers.submit(() -> new Decision(key, confirm(ADMIN, fund, id, key))));
+                        requests.add(workers.submit(() -> new Decision(key, send.apply(key))));
                     }
                     await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                         assertThat(db.queryForObject("""
@@ -626,6 +633,7 @@ class SubmissionTest {
         var seal = seal(id, batch, UUID.randomUUID(), ADMIN, 2);
         assertThat(seal.getStatusCode().value()).isEqualTo(200);
         assertThat(seal.getBody().get("openingNetPaise").asText()).isEqualTo("0");
+        assertThat(verify(id, seal.getBody().get("sealId").asText(), INBOUND).getBody()).isEqualTo(seal.getBody());
         assertThat(db.queryForObject("select count(*) from ledger_entries", Integer.class)).isZero();
         assertThat(db.queryForObject("select count(*) from operations where fund_id=?", Integer.class, id))
             .isEqualTo(5);
@@ -714,5 +722,140 @@ class SubmissionTest {
             SELECT residual=1 AND opening_net=1000001 AND cash+outstanding_principal=opening_net
             FROM fund_accounts WHERE fund_id=?
             """, Boolean.class, id)).isTrue();
+    }
+
+    private String reviewedOpening(UUID id) throws Exception {
+        String batch = bootstrap(id, UUID.randomUUID(), setupRequest(), INBOUND, ADMIN)
+            .getBody().get("openingBatchId").asText();
+        assertThat(openingRequest(id, "", ADMIN, UUID.randomUUID(), opening(batch, 1))
+            .getStatusCode().value()).isEqualTo(200);
+        for (String token : List.of(ADMIN, MEMBER))
+            assertThat(agree(id, batch, token, UUID.randomUUID(), 2).getStatusCode().value()).isEqualTo(200);
+        return batch;
+    }
+
+    @Test
+    void goLiveRequiresMatchingSealBatchAndRoster() throws Exception {
+        UUID id = UUID.randomUUID();
+        String batch = reviewedOpening(id);
+        var receipt = seal(id, batch, UUID.randomUUID(), ADMIN, 2).getBody();
+        String sealId = receipt.get("sealId").asText();
+        String path = sealId + "?openingBatchId=" + batch + "&batchVersion=2&rosterVersion=1";
+        var matched = verify(id, path, INBOUND);
+        assertThat(matched.getBody()).isEqualTo(receipt);
+        assertThat(matched.getHeaders().getCacheControl()).contains("no-store");
+        for (var stale : List.of(path.replace("Version=2", "Version=3"), path.replace("Version=1", "Version=2"),
+                path.replace(batch, UUID.randomUUID().toString()))) {
+            var denied = verify(id, stale, INBOUND);
+            assertThat(denied.getStatusCode().value()).isEqualTo(409);
+            assertThat(denied.getBody().path("code").asText()).isEqualTo("STALE_VERSION");
+            assertThat(denied.getBody().has("openingNetPaise")).isFalse();
+        }
+        for (var invalid : List.of(sealId + "?batchVersion=2", path + "&rosterVersion=1",
+                path.replace("Version=1", "Version=0"), path + "&unexpected=true"))
+            assertThat(verify(id, invalid, INBOUND).getStatusCode().value()).isEqualTo(422);
+        assertThat(verify(id, path, MEMBER).getStatusCode().value()).isEqualTo(401);
+        assertThat(verify(UUID.randomUUID(), path, INBOUND).getStatusCode().value()).isEqualTo(404);
+        assertThat(verify(id, UUID.randomUUID().toString(), INBOUND).getStatusCode().value()).isEqualTo(404);
+        assertThat(verify(id, path, INBOUND).getBody()).isEqualTo(receipt);
+        assertThat(db.queryForObject("select count(*) from operations", Integer.class)).isEqualTo(5);
+    }
+
+    @Test
+    void sealRechecksReviewedFiguresEvenIfTheChangedTotalsStillBalance() throws Exception {
+        UUID id = UUID.randomUUID(), key = UUID.randomUUID();
+        String batch = reviewedOpening(id);
+        db.update("update opening_batches set cash=cash+1, declared_net=declared_net+1 where fund_id=?", id);
+        var refused = seal(id, batch, key, ADMIN, 2);
+        assertThat(refused.getStatusCode().value()).isEqualTo(409);
+        assertThat(refused.getBody().path("code").asText()).isEqualTo("UNBALANCED");
+        assertThat(db.queryForObject("select count(*) from opening_seals", Integer.class)).isZero();
+        assertThat(db.queryForObject("select count(*) from ledger_entries", Integer.class)).isZero();
+        assertThat(db.queryForObject("select version from fund_accounts where fund_id=?", Long.class, id)).isZero();
+        db.update("update opening_batches set cash=cash-1, declared_net=declared_net-1 where fund_id=?", id);
+        assertThat(seal(id, batch, key, ADMIN, 2).getStatusCode().value()).isEqualTo(200);
+    }
+
+    private ResponseEntity<JsonNode> dashboard(UUID id) {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(MEMBER);
+        return http.exchange("/api/v1/funds/" + id + "/dashboard", HttpMethod.GET,
+            new HttpEntity<>(headers), JsonNode.class);
+    }
+
+    @Test
+    void liveActivityRequiresBothFundLiveAndTheLocalOpeningSeal() throws Exception {
+        UUID id = UUID.randomUUID();
+        String batch = reviewedOpening(id);
+        setupIsLive = true;
+        assertThat(dashboard(id).getStatusCode().value()).isEqualTo(404);
+        setupIsLive = false;
+        var receipt = seal(id, batch, UUID.randomUUID(), ADMIN, 2).getBody();
+        assertThat(dashboard(id).getStatusCode().value()).isEqualTo(404);
+        setupIsLive = true;
+        assertThat(dashboard(id).getBody().path("totalPaise").asText()).isEqualTo("1000000");
+        assertThat(seal(id, batch, UUID.randomUUID(), ADMIN, 2).getStatusCode().value()).isEqualTo(404);
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(MEMBER);
+        headers.set("Idempotency-Key", UUID.randomUUID().toString());
+        var payment = http.postForEntity("/api/v1/funds/" + id + "/payments",
+            new HttpEntity<>(Map.of("amountPaise", "70000", "method", "UPI", "purpose", "DUES",
+                "upiRef", value("reference"), "paidOn", "2026-12-11"), headers), JsonNode.class);
+        assertThat(payment.getStatusCode().value()).isEqualTo(201);
+        assertThat(confirm(ADMIN, id.toString(), payment.getBody().get("id").asText(), UUID.randomUUID().toString())
+            .getStatusCode().value()).isEqualTo(200);
+        assertThat(dashboard(id).getBody().path("totalPaise").asText()).isEqualTo("1070000");
+        assertThat(verify(id, receipt.get("sealId").asText(), INBOUND).getBody()).isEqualTo(receipt);
+    }
+
+    @Test
+    void concurrentSealRequestsCreateOnlyOneBaseline() throws Exception {
+        for (boolean sameKey : List.of(true, false)) {
+            UUID id = UUID.randomUUID();
+            String batch = reviewedOpening(id);
+            String key = UUID.randomUUID().toString();
+            var attempts = race(id.toString(), key, sameKey ? key : UUID.randomUUID().toString(),
+                k -> seal(id, batch, UUID.fromString(k), ADMIN, 2));
+            assertThat(attempts).extracting(d -> d.response().getStatusCode().value())
+                .containsExactlyInAnyOrder(200, sameKey ? 200 : 409);
+            if (sameKey) assertThat(attempts.getFirst().response().getBody())
+                .isEqualTo(attempts.getLast().response().getBody());
+            assertThat(db.queryForObject("select count(*) from opening_seals where fund_id=?", Integer.class, id))
+                .isOne();
+            assertThat(db.queryForList("select amount from ledger_entries where fund_id=?", Long.class, id))
+                .containsExactly(1000000L);
+            assertThat(db.queryForObject("select version from fund_accounts where fund_id=?", Long.class, id)).isOne();
+        }
+    }
+
+    private void fixtureSql(String sql) throws Exception {
+        var result = PG.execInContainer("psql", "-U", "financial_migration", "-d", "financial_db",
+            "-v", "ON_ERROR_STOP=1", "-c", sql);
+        assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+    }
+
+    @Test
+    void failedOpeningJournalRollsBackSealAndKey() throws Exception {
+        UUID id = UUID.randomUUID(), key = UUID.randomUUID();
+        String batch = reviewedOpening(id);
+        // Fail the last write in this disposable database, after the receipt and operation inserts.
+        fixtureSql("ALTER TABLE ledger_entries ADD CONSTRAINT fixture_reject_opening CHECK (NOT is_opening)");
+        try {
+            assertThat(seal(id, batch, key, ADMIN, 2).getStatusCode().value()).isEqualTo(503);
+        } finally {
+            fixtureSql("ALTER TABLE ledger_entries DROP CONSTRAINT fixture_reject_opening");
+        }
+        assertThat(db.queryForObject("select count(*) from opening_seals", Integer.class)).isZero();
+        assertThat(db.queryForObject("select count(*) from operations where idempotency_key=?", Integer.class, key))
+            .isZero();
+        assertThat(db.queryForObject("""
+            select version=0 and cash=0 and outstanding_principal=0 and opening_net=0 from fund_accounts where fund_id=?
+            """, Boolean.class, id)).isTrue();
+        var result = seal(id, batch, key, ADMIN, 2);
+        assertThat(result.getStatusCode().value()).isEqualTo(200);
+        String sealId = result.getBody().get("sealId").asText();
+        assertThat(verify(id, sealId, INBOUND).getBody()).isEqualTo(result.getBody());
+        db.update("update fund_accounts set opening_net=opening_net+1 where fund_id=?", id);
+        assertThat(verify(id, sealId, INBOUND).getBody().path("code").asText()).isEqualTo("UNBALANCED");
     }
 }
