@@ -51,3 +51,24 @@ try {
 } finally {
     Remove-Item Env:APNA_STORE_PASS -ErrorAction SilentlyContinue
 }
+
+foreach ($key in 'FUND_KEYSTORE_PASSWORD', 'FUND_SERVICE_TOKEN') {
+    if (!$settings[$key]) {
+        $settings[$key] = [guid]::NewGuid().ToString('N')
+        Add-Content -Encoding ascii .env "$key=$($settings[$key])"
+    }
+}
+$env:APNA_STORE_PASS = $settings.FUND_KEYSTORE_PASSWORD
+try {
+    if (!(Test-Path '.local/fund-service.p12')) {
+        & "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -alias fund-service -keyalg RSA -keysize 3072 `
+            -storetype PKCS12 -keystore .local/fund-service.p12 -storepass:env APNA_STORE_PASS `
+            -validity 365 -dname 'CN=fund-service' -ext 'SAN=dns:fund-service,ip:127.0.0.1,dns:localhost'
+        if ($LASTEXITCODE) { throw 'Failed to generate Fund certificate' }
+    }
+    & "$env:JAVA_HOME\bin\keytool.exe" -exportcert -rfc -alias fund-service -keystore .local/fund-service.p12 `
+        -storepass:env APNA_STORE_PASS -file .local/fund-service.pem
+    if ($LASTEXITCODE) { throw 'Failed to export Fund certificate' }
+} finally {
+    Remove-Item Env:APNA_STORE_PASS -ErrorAction SilentlyContinue
+}

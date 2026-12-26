@@ -27,3 +27,9 @@ Mangesh, peer Omkar (O2/O3). P01 [Sign in 5:200](https://www.figma.com/design/W7
 - Identity Liquibase identity-001 creates users and sessions only in identity_db. Apply corrections in new changesets. Preserve the database and signing material across restarts. Logout revokes refresh, existing access expires in ten minutes.
 - Java 21 Maven verify passed four gateway tests. Compose PostgreSQL 17 check.sh passed all eight role checks. Python check_identity.py passed after a cold restart, including invalid credentials, distinct subjects, bearer verification, refresh rotation, replay and logout. The gateway test uses an unmapped protected URL to distinguish authorized 404 from 401.
 - Local profile simulates Google verification. Live Google, Android, T19 session switching and T11/T12 financial integration remain unverified. Login rate limiting is pending before external exposure.
+
+## M3 · Mangesh / Omkar · P01 [My funds 5:131](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-131)
+
+Added the read-only Fund service, local Live roster, owner-only Liquibase migration and gateway trust configuration. GET /api/v1/funds uses the signed subject. Internal access requires the Financial bearer and X-Actor-Token matching actorId. O3 can use the setup in docs/LOCAL_SETUP.md. Use a new Fund changeset for corrections. No financial effects or idempotency keys.
+
+Maven verify and python -B infrastructure/check_fund.py passed on Java 21 and PostgreSQL 17. Both roles matched O1, the outsider saw an empty list and 404, foreign funds returned 404 and mismatched delegation returned 401. Local Google fixtures only. Outage injection and T11/T12 await Financial integration.

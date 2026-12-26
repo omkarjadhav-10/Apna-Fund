@@ -70,3 +70,9 @@ Open the [collection](../bruno/). Create a **private local** environment. Set ba
 5. Run Confirm twice using the same Admin key. Ledger must contain a single contribution. Rerun Dashboard and check cashPaise "70000" and duesPaise "0". Use fresh keys and a fresh fixture for a new run.
 
 Do not commit environments, tokens, local certificates or bank details.
+
+## M3 local Fund access
+
+Rerun infrastructure/setup.ps1 with JAVA_HOME pointing to JDK 21. Run the Maven wrapper with verify and then `docker compose up -d postgres identity-service fund-service gateway`. After the three Java applications start, run `python -B infrastructure/check_fund.py`. The local Liquibase context seeds Demo Fund, an active member and an admin in fund_db. The local business clock is 2026-12-10 noon IST. JWT validation still uses real time.
+
+Use GET /api/v1/funds with a user bearer through the gateway. The internal GET /internal/v1/funds/{fundId}/access?actorId={actorId}&on=2026-12-10 is only available directly via HTTPS on fund-service:8082 or loopback port 8082. Trust .local/fund-service.pem. Supply Authorization with Bearer followed by FUND_SERVICE_TOKEN and X-Actor-Token with the original raw user access JWT. Financial must derive actorId from that verified user token. Keep both credentials out of logs. A missing or mismatched credential returns 401. Unknown membership returns 404. Stop financial writes on lookup failure.

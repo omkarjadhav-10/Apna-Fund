@@ -40,6 +40,26 @@ services:
       - ./.local/identity-service.p12:/app/identity-service.p12:ro
       - ./.local/signing.p12:/app/signing.p12:ro
 
+  fund-service:
+    image: eclipse-temurin:21-jre
+    user: "10001:10001"
+    command: ["java", "-jar", "/app/fund.jar"]
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      FUND_RUNTIME_PASSWORD: ${FUND_RUNTIME_PASSWORD:?Run infrastructure/setup.ps1}
+      FUND_MIGRATION_PASSWORD: ${FUND_MIGRATION_PASSWORD:?Run infrastructure/setup.ps1}
+      FUND_KEYSTORE_PASSWORD: ${FUND_KEYSTORE_PASSWORD:?Run infrastructure/setup.ps1}
+      FUND_SERVICE_TOKEN: ${FUND_SERVICE_TOKEN:?Run infrastructure/setup.ps1}
+    volumes:
+      - ./services/fund-service/target/fund-service-0.1.0-SNAPSHOT.jar:/app/fund.jar:ro
+      - ./.local/fund-service.p12:/app/fund-service.p12:ro
+      - ./.local/signing.pem:/app/signing.pem:ro
+
   gateway:
     image: eclipse-temurin:21-jre
     user: "10001:10001"
@@ -50,6 +70,7 @@ services:
       GATEWAY_KEYSTORE: file:/app/gateway.p12
       GATEWAY_KEYSTORE_PASSWORD: ${GATEWAY_KEYSTORE_PASSWORD:?Run infrastructure/setup.ps1}
       SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_HTTPCLIENT_SSL_TRUSTEDX509CERTIFICATES_0: file:/app/identity-service.pem
+      SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_HTTPCLIENT_SSL_TRUSTEDX509CERTIFICATES_1: file:/app/fund-service.pem
       IDENTITY_URL: https://identity-service:8081
       FUND_URL: https://fund-service:8082
       FINANCIAL_URL: https://financial-service:8083
@@ -57,6 +78,7 @@ services:
       - ./gateway/target/gateway-0.1.0-SNAPSHOT.jar:/app/gateway.jar:ro
       - ./.local/signing.pem:/app/signing.pem:ro
       - ./.local/identity-service.pem:/app/identity-service.pem:ro
+      - ./.local/fund-service.pem:/app/fund-service.pem:ro
       - ./.local/gateway.p12:/app/gateway.p12:ro
 
 volumes:
