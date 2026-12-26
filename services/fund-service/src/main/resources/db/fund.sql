@@ -37,3 +37,37 @@ CREATE TABLE setup_requests (
 );
 GRANT SELECT, INSERT ON setup_requests TO fund_runtime;
 GRANT INSERT ON funds, memberships TO fund_runtime;
+
+--changeset shiudkar9673:fund-004
+ALTER TABLE memberships ALTER COLUMN active_from DROP NOT NULL;
+ALTER TABLE memberships ADD COLUMN joined_on date;
+ALTER TABLE memberships ADD COLUMN status text NOT NULL DEFAULT 'ACTIVE';
+ALTER TABLE memberships ADD CONSTRAINT membership_activation CHECK (
+    (status = 'ACTIVE' AND active_from IS NOT NULL) OR
+    (status = 'CATCH_UP_DUE' AND active_from IS NULL AND joined_on IS NOT NULL AND role = 'MEMBER')
+);
+
+CREATE TABLE invitations (
+    id uuid PRIMARY KEY,
+    fund_id uuid NOT NULL REFERENCES funds(id),
+    issuer_id uuid NOT NULL,
+    issue_key uuid NOT NULL,
+    email_hash bytea NOT NULL,
+    code_hash bytea NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL DEFAULT (now() + interval '7 days'),
+    accepted_by uuid,
+    accept_key uuid,
+    accepted_at timestamptz,
+    membership_id uuid REFERENCES memberships(id),
+    UNIQUE (issuer_id, issue_key),
+    UNIQUE (accepted_by, accept_key),
+    CHECK (num_nonnulls(accepted_by, accept_key, accepted_at, membership_id) IN (0, 4))
+);
+CREATE TABLE invitation_limits (
+    actor_id uuid PRIMARY KEY,
+    window_start timestamptz NOT NULL,
+    attempts integer NOT NULL CHECK (attempts BETWEEN 1 AND 10)
+);
+GRANT SELECT, INSERT, UPDATE (accepted_by, accept_key, accepted_at, membership_id) ON invitations TO fund_runtime;
+GRANT SELECT, INSERT, UPDATE (window_start, attempts) ON invitation_limits TO fund_runtime;

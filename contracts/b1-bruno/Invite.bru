@@ -1,0 +1,34 @@
+meta {
+  name: Invite
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/funds/{{inviteFund}}/invitations
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{issuerToken}}
+}
+
+headers {
+  Idempotency-Key: {{issueKey}}
+}
+
+body:json {
+  {
+    "email": "local-admin@example.invalid",
+    "code": "{{inviteCode}}"
+  }
+}
+
+tests {
+  test("Private invitation", () => {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody()).to.have.property("expiresAt");
+    expect(res.getBody()).not.to.have.property("email");
+  });
+}

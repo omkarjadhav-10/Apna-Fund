@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
 import { BackHandler } from "react-native";
+import { InvitationScreen } from "./src/features/funds/InvitationScreen";
+import { invitations } from "./src/features/funds/invitationText";
 import { SetupScreen } from "./src/features/funds/SetupScreen";
 import { labels, type Setup } from "./src/features/funds/setup";
 import { FundHome } from "./src/features/home/FundHome";
@@ -17,6 +19,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
   const [token, setToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [showProfile, setShowProfile] = useState(false);
+  const [invite, setInvite] = useState<Fund | "accept" | null>(null);
   const [draft, setDraft] = useState<"new" | Setup | null>(null);
   const [funds, setFunds] = useState<Fund[]>([]);
   const [selection, setSelection] = useState<{
@@ -59,7 +62,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
   useEffect(() => { void open(auth.restore); }, []);
 
   function select(fund: Fund) {
-    if (!token) return;
+    if (!token || fund.status === "CATCH_UP_DUE") return;
     if (fund.setup) {
       setDraft(fund.setup);
       return;
@@ -90,6 +93,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
   }, [selection]);
 
   async function signOut() {
+    setInvite(null);
     setShowProfile(false);
     setProfile(null);
     selection?.client.close();
@@ -142,6 +146,12 @@ export function AppShell({ auth }: { auth: typeof session }) {
             </View>}
           </>}
           {!error && <Button label={labels.create} onPress={() => setDraft("new")} />}
+          {!error && <Button secondary label={invitations.accept} onPress={() => setInvite("accept")} />}
+          {invite && <InvitationScreen token={token} fund={invite === "accept" ? undefined : invite}
+            close={refresh => {
+              setInvite(null);
+              if (refresh) void open(async () => token);
+            }} />}
           {draft && <SetupScreen token={token} existing={draft === "new" ? undefined : draft}
             close={refresh => {
               setDraft(null);
@@ -149,10 +159,20 @@ export function AppShell({ auth }: { auth: typeof session }) {
             }} />}
           {!error && funds.length === 0 && <Text style={s.text}>{en.empty}</Text>}
           {!error && funds.map(fund => (
-            <Pressable accessibilityRole="button" key={fund.id} style={s.row} onPress={() => select(fund)}>
-              <Text style={s.name}>{fund.name}</Text>
-              <Text style={s.text}>{en.roles[fund.role]}{fund.setup ? " · " + labels.setup : ""}</Text>
-            </Pressable>
+            <View key={fund.id} style={s.row}>
+              {fund.status === "CATCH_UP_DUE" ? <>
+                <Text style={s.name}>{fund.name}</Text>
+                <Text style={s.brand}>{invitations.pending}</Text>
+                <Text style={s.text}>{invitations.pendingHint}</Text>
+              </> : <>
+                <Pressable accessibilityRole="button" style={s.stack} onPress={() => select(fund)}>
+                  <Text style={s.name}>{fund.name}</Text>
+                  <Text style={s.text}>{en.roles[fund.role]}{fund.setup ? " · " + labels.setup : ""}</Text>
+                </Pressable>
+                {fund.role === "ADMIN" && <Button secondary label={invitations.invite}
+                  onPress={() => setInvite(fund)} />}
+              </>}
+            </View>
           ))}
           <Button label={en.signOut} onPress={signOut} secondary />
         </> : googleClientId ? (

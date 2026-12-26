@@ -62,7 +62,11 @@ class Sessions {
 
     private Tokens issue(UUID id) {
         var now = clock.instant();
+        String emailHash = db.sql("""
+                SELECT encode(sha256(convert_to(lower(trim(email)), 'UTF8')), 'hex') FROM users WHERE id = ?
+                """).param(id).query(String.class).single();
         var claims = JwtClaimsSet.builder().issuer("apna-identity").audience(List.of("apna-api"))
+                .claim("inviteEmailHash", emailHash)
                 .subject(id.toString()).issuedAt(now).expiresAt(now.plus(Duration.ofMinutes(10)))
                 .id(UUID.randomUUID().toString()).build();
         var access = encoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
