@@ -44,3 +44,18 @@ node infrastructure/b1.mjs --bru --setup
 ```
 
 If saving times out, retry in the review screen to preserve the key. If the app closes, check My Funds before entering the details again. The key is held in memory for the current form.
+
+## B1-M3 · Member invitations
+
+Rebuild Identity, Fund and the gateway. Sign in again to obtain a token with the verified email digest. From My Funds, an Admin chooses Invite member under the relevant fund, enters the Google account email and creates a code. Use Share code to open the device share sheet. Only the code is shared. The app does not send mail. Share privately before closing the screen. For a lost response, retry on the same screen to reuse the key.
+
+The recipient signs in with the invited address, selects Accept invitation and pastes the code. After Join fund and Done, the fund shows Catch-up due. This membership is excluded from the effective roster and cannot open the Live dashboard. Payment and activation require later Financial integration. Codes expire after seven days. The server allows ten attempts per user in a one-minute window.
+
+For a local synthetic check, wait for Identity, Fund and the gateway to start. Run from the repository root with the existing private Bruno CLI installation. The test creates a new Setup fund with a pending member. It uses the local Member as creator, the local Admin as recipient and the Outsider for denial checks. The --limit option uses the creator's full redemption allowance. Allow one minute between runs.
+
+```powershell
+$env:NODE_EXTRA_CA_CERTS = (Resolve-Path .local/gateway.pem).Path
+node infrastructure/check-invitations.mjs --bru --limit
+```
+
+Omit --bru to run without the CLI. Keep invitation codes, URLs containing codes and private Bruno files out of logs and screenshots.

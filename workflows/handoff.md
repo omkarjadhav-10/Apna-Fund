@@ -441,3 +441,17 @@ verification. The production Financial service never reads or writes fund_db.
 Without Setup access from Fund, Financial refuses bootstrap. Mangesh owns those
 Fund transitions, gateway routing and the mobile client. No device test or
 production activation was performed.
+
+## B1-M3: Invite members with single-use email-bound codes
+
+P03 · Invite (7:195), Invited (7:778), Invitation (5:172), My Funds (5:131). T12 replay and isolation, T19 offline, T23 privacy.
+
+- Admins create codes on Setup or Live funds and share them privately. Android generates a random UUID v4 and a separate retry key. Fund persists hashes of the code and normalized address. Identity signs the verified email digest at login and refresh.
+- Acceptance locks the invitation and creates one pending membership. The same actor and key can replay the receipt. A different account cannot redeem the code. Catch-up due members stay outside Live access and effective rosters. No money is posted.
+- Defaults are seven days and ten redemption attempts per actor per minute. See contracts/invitations-v1.md and apps/mobile/README.md.
+
+Root Maven verify (11 tests), Financial verify (24 tests), TypeScript, 11 Node tests, 16 Jest tests and Android bundle export passed. Local HTTPS on upgraded PostgreSQL covered concurrent replay, changed input, duplicate membership, role and account denial, visibility and throttling. Both Bruno requests passed. A cold stack initially timed out creating a test fund. The repeated test used a fresh synthetic Setup fund.
+
+The native share sheet and live Google sign-in were not exercised. No physical device, seven-day elapsed-time check, external share or M7 payment demo.
+
+Open regression for review: the optional Financial test with -Db1.liveFund=true ran twice against a disposable PostgreSQL 17 and the updated Fund jar. Three of four tests passed each time. twoFundPaymentKeysReferencesAndAllocationsStayScoped received HTTP 503 on the first a.submit(70000) both times. Root cause unconfirmed. The standard 24-test Financial run preceded the O6 sync at 94f6421. The second live run included O6. Omkar has the reproduction steps.

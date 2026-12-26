@@ -36,7 +36,7 @@ async function exchange(action: "google" | "refresh" | "logout", token: string) 
   return result.status === 204 ? null : result.json();
 }
 
-export type Fund = { id: string; name: string; setup?: Setup; role: "MEMBER" | "ADMIN" | "VICE_ADMIN" };
+export type Fund = { id: string; name: string; setup?: Setup; status?: "CATCH_UP_DUE"; role: "MEMBER" | "ADMIN" | "VICE_ADMIN" };
 export async function getFunds(token: string): Promise<{ items: Fund[] }> {
   const result = await request("/funds?includeSetup=true", { headers: { Authorization: "Bearer " + token } });
   return result.json();
@@ -54,6 +54,24 @@ export async function createFund(token: string, setup: Setup, key: string): Prom
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": key },
     body: JSON.stringify(setup),
+  });
+  return result.json();
+}
+
+export async function issueInvitation(token: string, fundId: string, key: string,
+  input: { email: string; code: string }): Promise<{ id: string; expiresAt: string }> {
+  const result = await request("/funds/" + encodeURIComponent(fundId) + "/invitations", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": key },
+    body: JSON.stringify(input),
+  });
+  return result.json();
+}
+
+export async function acceptInvitation(token: string, key: string, code: string):
+    Promise<{ fundId: string; membershipId: string; status: "CATCH_UP_DUE" }> {
+  const result = await request("/invitations/" + encodeURIComponent(code) + "/accept", {
+    method: "POST", headers: { Authorization: "Bearer " + token, "Idempotency-Key": key },
   });
   return result.json();
 }

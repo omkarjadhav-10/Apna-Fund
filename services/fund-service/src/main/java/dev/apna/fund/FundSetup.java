@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class FundSetup {
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Summary(UUID id, String name, String role, @JsonRawValue String setup) {}
+    record Summary(UUID id, String name, String role, @JsonRawValue String setup, String status) {}
     static class Conflict extends RuntimeException {}
 
     private final JdbcClient db;
@@ -28,13 +28,16 @@ class FundSetup {
     List<Summary> list(UUID actor, boolean includeSetup) {
         return db.sql("""
                 SELECT f.id, f.name, m.role,
-                       CASE WHEN f.status = 'SETUP' THEN s.payload::text END AS setup
+                       CASE WHEN f.status = 'SETUP' THEN s.payload::text END AS setup,
+                       CASE WHEN m.status = 'CATCH_UP_DUE' THEN m.status END AS status
                 FROM funds f JOIN memberships m ON m.fund_id = f.id
                 LEFT JOIN setup_requests s ON s.fund_id = f.id AND s.actor_id = m.user_id
                 WHERE m.user_id = :actor
-                  AND (f.status = 'LIVE' OR (:includeSetup AND f.status = 'SETUP'
-                       AND m.role = 'ADMIN' AND s.fund_id IS NOT NULL))
-                  AND m.active_from <= :today AND (m.ended_on IS NULL OR m.ended_on > :today)
+                  AND (m.ended_on IS NULL OR m.ended_on > :today)
+                  AND ((:includeSetup AND m.status = 'CATCH_UP_DUE')
+                       OR (m.active_from <= :today AND (f.status = 'LIVE'
+                           OR (:includeSetup AND f.status = 'SETUP'
+                               AND m.role = 'ADMIN' AND s.fund_id IS NOT NULL))))
                 ORDER BY f.name, f.id
                 """).param("actor", actor).param("today", LocalDate.now(clock))
                 .param("includeSetup", includeSetup).query(Summary.class).list();
@@ -70,6 +73,6 @@ class FundSetup {
                     VALUES (?, ?, ?, 'ADMIN', ?)
                     """).params(UUID.randomUUID(), fund, actor, today).update();
         }
-        return new Summary(fund, input.get("name").textValue().strip(), "ADMIN", payload);
+        return new Summary(fund, input.get("name").textValue().strip(), "ADMIN", payload, null);
     }
 }

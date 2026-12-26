@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 class FundController {
+    private final Invitations invitations;
     private final FundSetup setup;
     record Access(UUID membershipId, String role, String status, String fundStatus,
                   long rosterVersion, List<UUID> effectiveRoster) {}
@@ -30,9 +31,10 @@ class FundController {
     private final JwtDecoder decoder;
     private final byte[] serviceBearer;
 
-    FundController(JdbcClient db, Clock clock, JwtDecoder decoder, FundSetup setup,
+    FundController(JdbcClient db, Clock clock, JwtDecoder decoder, FundSetup setup, Invitations invitations,
                    @Value("${FUND_SERVICE_TOKEN}") String token) {
         if (token.isBlank()) throw new IllegalArgumentException("Missing Financial service credential");
+        this.invitations = invitations;
         this.setup = setup;
         this.db = db;
         this.clock = clock;
@@ -62,6 +64,51 @@ class FundController {
                              @RequestBody com.fasterxml.jackson.databind.JsonNode body) {
         if (!auth.startsWith("Bearer ")) throw new Denied();
         return setup.create(actor(auth.substring(7)), key, body);
+    }
+
+    @PostMapping("/api/v1/funds/{fundId}/invitations")
+    @ResponseStatus(HttpStatus.CREATED)
+    Invitations.Receipt invite(@RequestHeader(value = "Authorization", defaultValue = "") String auth,
+                               @PathVariable UUID fundId, @RequestHeader("Idempotency-Key") UUID key,
+                               @RequestBody Invitations.Issue input) {
+        if (!auth.startsWith("Bearer ")) throw new Denied();
+        return invitations.issue(actor(auth.substring(7)), fundId, key, input);
+    }
+
+    @PostMapping("/api/v1/invitations/{code}/accept")
+    Invitations.Joined accept(@RequestHeader(value = "Authorization", defaultValue = "") String auth,
+                              @PathVariable UUID code, @RequestHeader("Idempotency-Key") UUID key) {
+        if (!auth.startsWith("Bearer ")) throw new Denied();
+        var jwt = decoder.decode(auth.substring(7));
+        String emailHash = jwt.getClaimAsString("inviteEmailHash");
+        if (jwt.getSubject() == null || emailHash == null || !emailHash.matches("[a-f0-9]{64}")) throw new Denied();
+        UUID actor = UUID.fromString(jwt.getSubject());
+        invitations.countAttempt(actor);
+        return invitations.accept(actor, emailHash, code, key);
+    }
+
+    @ExceptionHandler(Invitations.Invalid.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    ErrorBody invalidInvitation() {
+        return new ErrorBody("INVALID_INVITATION", "Check the invitation details.", UUID.randomUUID());
+    }
+
+    @ExceptionHandler(Invitations.Forbidden.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    ErrorBody forbidden() {
+        return new ErrorBody("FORBIDDEN", "Admin required.", UUID.randomUUID());
+    }
+
+    @ExceptionHandler(Invitations.Conflict.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    ErrorBody duplicate() {
+        return new ErrorBody("INVITATION_CONFLICT", "Check your funds before retrying.", UUID.randomUUID());
+    }
+
+    @ExceptionHandler(Invitations.Limited.class)
+    @ResponseStatus(HttpStatus.TOO_MANY_REQUESTS)
+    ErrorBody limited() {
+        return new ErrorBody("RATE_LIMITED", "Try again in a minute.", UUID.randomUUID());
     }
 
     @ExceptionHandler(SetupInput.Invalid.class)
