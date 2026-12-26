@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Financial bootstrap and opening review",
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   "paths": {
     "/internal/v1/funds/{fundId}/bootstrap": {
@@ -404,7 +404,7 @@
     "/internal/v1/funds/{fundId}/opening-seals/{sealId}": {
       "get": {
         "operationId": "GetOpeningSeal",
-        "description": "Fund service only. Verify immutable receipt scoped to fund and seal before go-live. Missing or foreign seal returns generic 404.",
+        "description": "Fund service only. Before activation send all three expected values from the pending Setup transition. Missing or foreign seal returns generic 404. Stale versions or inconsistent opening evidence return 409. An unqualified lookup reads the verified receipt without comparing caller expectations. Never cache or activate on failure.",
         "security": [
           {
             "fundService": []
@@ -430,6 +430,39 @@
               "format": "uuid"
             },
             "example": "00000000-0000-0000-0000-000000000204"
+          },
+          {
+            "in": "query",
+            "name": "openingBatchId",
+            "required": false,
+            "description": "Supply all three expected values together or omit all three.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000203"
+          },
+          {
+            "in": "query",
+            "name": "batchVersion",
+            "required": false,
+            "description": "Supply all three expected values together or omit all three.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "example": 2
+          },
+          {
+            "in": "query",
+            "name": "rosterVersion",
+            "required": false,
+            "description": "Supply all three expected values together or omit all three.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "example": 1
           }
         ],
         "responses": {
@@ -509,6 +542,12 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
           }
         }
       }

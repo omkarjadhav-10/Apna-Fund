@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.*;
 import java.util.HashSet;
+import java.util.Set;
+import org.springframework.transaction.annotation.Isolation;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -186,13 +188,9 @@ class BootstrapService {
         var b = current(fund, batch);
         b.requireOpen();
         b.requireCurrent(body, admin);
-        var confirmed = db.queryForList("""
-            SELECT membership_id FROM opening_confirmations
-            WHERE fund_id=? AND batch_id=? AND batch_version=? AND roster_version=?
-            """, UUID.class, fund, batch, b.version(), b.roster());
-        if (b.cutoff() == null || b.cutoff().isAfter(LocalDate.now(clock))
-                || !admin.effectiveRoster().equals(new HashSet<>(confirmed)))
-            throw conflict("CONFIRMATIONS_PENDING");
+        if (b.cutoff() == null) throw conflict("CONFIRMATIONS_PENDING");
+        var reviewed = reviewedRoster(fund, batch, b);
+        if (!admin.effectiveRoster().equals(reviewed)) throw conflict("STALE_VERSION");
 
         UUID seal = UUID.randomUUID();
         int changed = db.update("""
@@ -218,7 +216,80 @@ class BootstrapService {
         return result;
     }
 
-    JsonNode receipt(UUID fund, UUID seal) {
+    // Rebuild the opening from the immutable revision. A balanced projection by itself
+    // does not establish that the figures are the ones the members confirmed.
+    private Set<UUID> reviewedRoster(UUID fund, UUID batch, Batch b) {
+        var revisions = db.query("""
+            SELECT cutoff, cash, income, expenses, residual
+            FROM opening_revisions WHERE fund_id=? AND batch_id=? AND version=? AND roster_version=?
+            """, (rs, i) -> target(batch, b.version() - 1, b.roster())
+                .put("cutoff", rs.getString(1)).put("cashPaise", rs.getString(2))
+                .put("incomePaise", rs.getString(3)).put("expensesPaise", rs.getString(4))
+                .put("residualPaise", rs.getString(5)), fund, batch, b.version(), b.roster());
+        if (revisions.isEmpty()) throw conflict("UNBALANCED");
+        var entry = revisions.getFirst();
+        var members = entry.putArray("members");
+        db.query("""
+            SELECT figures FROM opening_members
+            WHERE fund_id=? AND batch_id=? AND batch_version=?
+            """, rs -> { members.add(parseStored(rs.getString(1))); }, fund, batch, b.version());
+        OpeningEntry reviewed;
+        try {
+            reviewed = OpeningEntry.parse(entry, LocalDate.now(clock));
+        } catch (Problem | IllegalArgumentException | DateTimeException | ArithmeticException invalid) {
+            throw conflict("UNBALANCED");
+        }
+        if (!reviewed.cutoff().equals(b.cutoff()) || reviewed.earliestJoin().isBefore(b.start())
+                || reviewed.cash() != b.cash() || reviewed.principal() != b.principal()
+                || reviewed.residual() != b.residual() || reviewed.net() != b.net()
+                || reviewed.difference() != 0) throw conflict("UNBALANCED");
+
+        var confirmed = db.queryForList("""
+            SELECT membership_id FROM opening_confirmations
+            WHERE fund_id=? AND batch_id=? AND batch_version=? AND roster_version=?
+            """, UUID.class, fund, batch, b.version(), b.roster());
+        if (!reviewed.members().keySet().equals(new HashSet<>(confirmed)))
+            throw conflict("CONFIRMATIONS_PENDING");
+        return reviewed.members().keySet();
+    }
+
+    record ExpectedOpening(UUID batch, long version, long roster) {}
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public JsonNode verify(UUID fund, UUID seal, ExpectedOpening expected) {
+        var result = receipt(fund, seal);
+        UUID batch = UUID.fromString(result.get("openingBatchId").asText());
+        var actual = new ExpectedOpening(batch, result.get("batchVersion").longValue(),
+            result.get("rosterVersion").longValue());
+        if (expected != null && !expected.equals(actual)) throw conflict("STALE_VERSION");
+
+        var b = current(fund, batch);
+        if (b.version() != actual.version() || b.roster() != actual.roster()) throw conflict("STALE_VERSION");
+        if (b.cutoff() == null || !result.get("cutoff").asText().equals(b.cutoff().toString())
+                || !Long.toString(b.net()).equals(result.get("openingNetPaise").asText()))
+            throw conflict("UNBALANCED");
+        reviewedRoster(fund, batch, b);
+        // Live payments change cash. Only the historical baseline and its original
+        // journal posting belong in this check. A zero opening has no journal row.
+        boolean posted = db.queryForObject("""
+            SELECT EXISTS (
+                SELECT FROM operations o JOIN fund_accounts a ON a.fund_id=o.fund_id
+                WHERE o.fund_id=? AND o.route=? AND o.transition_status='COMPLETED'
+                    AND o.response_status=200 AND o.response=?::jsonb AND a.opening_net=?
+                    AND (SELECT count(*) FROM ledger_entries l
+                         WHERE l.fund_id=o.fund_id AND l.is_opening) = CASE WHEN a.opening_net=0 THEN 0 ELSE 1 END
+                    AND (a.opening_net=0 OR EXISTS (
+                        SELECT FROM ledger_entries l WHERE l.fund_id=o.fund_id AND l.is_opening
+                            AND l.operation_id=o.id AND l.source_type='OPENING_BATCH' AND l.source_id=?
+                            AND l.direction='IN' AND l.amount=a.opening_net AND l.effective_date=?
+                    ))
+            )
+            """, Boolean.class, fund, "SealOpening/" + batch, result.toString(), b.net(), batch, b.cutoff());
+        if (!posted) throw conflict("UNBALANCED");
+        return result;
+    }
+
+    private JsonNode receipt(UUID fund, UUID seal) {
         var receipts = db.query("""
             SELECT batch_id, batch_version, roster_version, cutoff, sealed_at, opening_net
             FROM opening_seals WHERE fund_id=? AND id=?

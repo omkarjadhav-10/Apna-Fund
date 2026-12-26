@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.*;
 
@@ -18,9 +19,11 @@ class FundAccess {
                     long rosterVersion, Set<UUID> effectiveRoster) {}
 
     private final RestClient client;
+    private final JdbcTemplate db;
 
     FundAccess(@Value("${fund.url}") String base, @Value("${fund.token}") String token,
-               SslBundles bundles, @Value("${fund.ssl-bundle:}") String trustBundle) {
+               SslBundles bundles, @Value("${fund.ssl-bundle:}") String trustBundle, JdbcTemplate db) {
+        this.db = db;
         var builder = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1))
             .followRedirects(HttpClient.Redirect.NEVER);
         if (!trustBundle.isBlank()) builder.sslContext(bundles.getBundle(trustBundle).createSslContext());
@@ -32,7 +35,17 @@ class FundAccess {
     }
 
     Snapshot lookup(UUID fund, Jwt principal, LocalDate date) {
-        return lookup(fund, principal, date, "LIVE");
+        var snapshot = lookup(fund, principal, date, "LIVE");
+        // Pre-bootstrap Live accounts have no batch. New accounts need both gates.
+        if (db.queryForObject("""
+            SELECT EXISTS (
+                SELECT FROM opening_batches b WHERE b.fund_id=? AND NOT EXISTS (
+                    SELECT FROM opening_seals s WHERE s.fund_id=b.fund_id AND s.batch_id=b.id
+                        AND s.batch_version=b.version AND s.roster_version=b.roster_version
+                )
+            )
+            """, Boolean.class, fund)) throw Problem.missing();
+        return snapshot;
     }
 
     Snapshot setupMember(UUID fund, Jwt principal, LocalDate date) {

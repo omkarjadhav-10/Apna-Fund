@@ -1,6 +1,13 @@
 """Synthetic B1 Financial exchanges. Each scenario starts from its stated snapshot."""
 import json
 from http.client import HTTPConnection
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
+
+def request_target(path):
+    url = urlsplit(path)
+    query = urlencode(sorted(parse_qsl(url.query, keep_blank_values=True)))
+    return url.path + ("?" + query if query else "")
 
 
 def fixture_id(suffix):
@@ -29,7 +36,7 @@ def fixtures(ops, paths, example, check, seed):
     cases = {}
 
     def add(name, status, *, body=None, token="bootstrapServiceToken", fund=None, batch=None,
-            error=None, key=None, result=None):
+            error=None, key=None, result=None, query=""):
         method, path = paths[name]
         path = path.format(fundId=fund or receipt["fundId"], id=batch or receipt["openingBatchId"],
                            sealId=receipt["sealId"])
@@ -48,7 +55,7 @@ def fixtures(ops, paths, example, check, seed):
             result = dict(result, code=error, message="Refresh the opening check.")
         schema = ops[name]["responses"][str(status)]["content"]["application/json"]["schema"]
         check(schema, result)
-        signature = (method, path, token, key, json.dumps(body, sort_keys=True))
+        signature = (method, request_target(path + query), token, key, json.dumps(body, sort_keys=True))
         assert signature not in cases
         cases[signature] = status, result
 
@@ -82,6 +89,11 @@ def fixtures(ops, paths, example, check, seed):
             key=fixture_id(suffix + 100), error=error)
     add(verify, 200)
     add(verify, 404, fund=fixture_id(211))
+    expected = f"?openingBatchId={receipt['openingBatchId']}&batchVersion=2&rosterVersion="
+    add(verify, 200, query=expected + "1")
+    add(verify, 409, query=expected + "2", error="STALE_VERSION")
+    add(verify, 422, query="?batchVersion=2")
+    add(verify, 404, fund=fixture_id(211), query=expected + "1")
     assert set(example(verify, 404)) == {"code", "message", "traceId"}
     return cases
 

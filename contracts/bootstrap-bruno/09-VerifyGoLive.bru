@@ -1,0 +1,33 @@
+meta {
+  name: VerifyGoLive
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{bootstrapUrl}}/internal/v1/funds/00000000-0000-0000-0000-000000000201/opening-seals/00000000-0000-0000-0000-000000000204?openingBatchId=00000000-0000-0000-0000-000000000203&batchVersion=2&rosterVersion=1
+  body: none
+  auth: bearer
+}
+
+params:query {
+  openingBatchId: 00000000-0000-0000-0000-000000000203
+  batchVersion: 2
+  rosterVersion: 1
+}
+
+auth:bearer {
+  token: {{bootstrapServiceToken}}
+}
+
+tests {
+  test("VerifyGoLive", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()).to.include({
+      fundId: "00000000-0000-0000-0000-000000000201",
+      openingBatchId: "00000000-0000-0000-0000-000000000203",
+      sealId: "00000000-0000-0000-0000-000000000204",
+      batchVersion: 2, rosterVersion: 1, openingNetPaise: "1000000"
+    });
+  });
+}

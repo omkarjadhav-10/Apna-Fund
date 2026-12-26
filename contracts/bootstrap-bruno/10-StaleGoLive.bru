@@ -1,0 +1,29 @@
+meta {
+  name: StaleGoLive
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{bootstrapUrl}}/internal/v1/funds/00000000-0000-0000-0000-000000000201/opening-seals/00000000-0000-0000-0000-000000000204?openingBatchId=00000000-0000-0000-0000-000000000203&batchVersion=2&rosterVersion=2
+  body: none
+  auth: bearer
+}
+
+params:query {
+  openingBatchId: 00000000-0000-0000-0000-000000000203
+  batchVersion: 2
+  rosterVersion: 2
+}
+
+auth:bearer {
+  token: {{bootstrapServiceToken}}
+}
+
+tests {
+  test("StaleGoLive", function () {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().code).to.equal("STALE_VERSION");
+    expect(res.getBody()).not.to.have.property("sealId");
+  });
+}

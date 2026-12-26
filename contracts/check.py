@@ -15,7 +15,7 @@ from uuid import UUID
 from openapi_schema_validator import OAS30Validator, oas30_format_checker
 from openapi_spec_validator import validate
 
-from bootstrap_fixtures import exercise, fixtures
+from bootstrap_fixtures import exercise, fixtures, request_target
 
 ROOT = Path(__file__).resolve().parent
 
@@ -103,7 +103,7 @@ assert set(ops) == {r[0] for r in routes.values()} | {
 bootstrap_cases = fixtures(ops, paths, example, check, seed)
 print(len(bootstrap_cases), "bootstrap fixtures valid")
 collections = [ROOT.parent / "bruno", ROOT / "internal-bruno", ROOT / "bootstrap-bruno"]
-for folder, count in zip(collections, (7, 4, 8)):
+for folder, count in zip(collections, (7, 4, 10)):
     files = sorted(folder.glob("*.bru"))
     assert len(files) == count
     for file in files:
@@ -135,14 +135,13 @@ class Mock(BaseHTTPRequestHandler):
     def dispatch(self):
         url = urlsplit(self.path)
         if self.server.mode == "bootstrapUrl":
-            assert not url.query
             token = next((k for k in ("bootstrapServiceToken", "adminToken", "memberToken", "outsiderToken")
                           if self.headers.get("Authorization") == "Bearer " + variables[k]), None)
             if token is None or (url.path.endswith("/bootstrap")
                                  and self.headers.get("X-Actor-Token") != variables["adminToken"]):
                 return self.respond(401, example("BootstrapFinancial", 401))
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "null")
-            signature = (self.command, url.path, token, self.headers.get("Idempotency-Key"),
+            signature = (self.command, request_target(self.path), token, self.headers.get("Idempotency-Key"),
                          json.dumps(body, sort_keys=True))
             return self.respond(*bootstrap_cases[signature])
         if self.server.mode == "baseUrl":

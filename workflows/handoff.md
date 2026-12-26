@@ -245,3 +245,52 @@ privacy and cross-fund denial. Bruno uses independent synthetic snapshots.
 Financial tests use PostgreSQL 17, signed fixture JWTs and a Fund HTTP double
 with a fixed Setup roster. Real Setup access, roster permits, gateway, Android
 and activation remain pending. No lifecycle changes in this PR.
+
+## B1-O4 · Opening seal and go-live verification · omkar/b1-o4-opening-seal
+
+Omkar · Financial provider for P02 frames 64 and 89, based on #20. Mangesh owns
+Fund activation. See [OpenAPI 1.3](../contracts/financial-bootstrap-v1.json)
+and [Bruno verification](../contracts/bootstrap-bruno/09-VerifyGoLive.bru).
+
+### Consumer check before activation
+
+1. The Setup Admin calls POST /api/v1/funds/{fundId}/opening-balances/{id}/seal
+   with the reviewed batchVersion and rosterVersion. For an unknown commit retry
+   the same key and body. A different key after success returns 409 ALREADY_SEALED.
+2. Fund uses its private Financial bearer to read
+   `GET /internal/v1/funds/{fundId}/opening-seals/{sealId}?openingBatchId={id}&batchVersion={version}&rosterVersion={roster}`.
+   Supply all three expected values from the pending Setup transition. The original
+   query-free lookup still reads the receipt but cannot compare caller expectations.
+3. Require 200 and the matching receipt. Do not cache it. A missing or foreign seal
+   gives generic 404. A mismatch gives 409 STALE_VERSION. Partial or duplicate
+   parameters give 422. Keep Setup on errors, timeouts or failed reconciliation.
+   Fund must still check that its pending transition and roster have not changed
+   when applying Live. Financial never switches lifecycle or calls Fund under lock.
+
+Financial rebuilds the reviewed amounts from the stored revision and member
+figures before sealing. Verification uses one read-only PostgreSQL snapshot to
+check confirmations, the batch, opening net, original operation and opening journal.
+A zero opening has a seal and no journal entry. Later transactions can change cash
+without changing the opening receipt. Ordinary Financial access needs Fund Live
+and a matching local seal whenever a bootstrap batch exists. Pre-bootstrap Live
+accounts without a batch retain their original behavior.
+
+### Evidence in whole paise
+
+| Scenario | Cash | Principal | Total | Opening rows |
+| --- | ---: | ---: | ---: | ---: |
+| Failed journal write, transaction rolled back | 0 | 0 | 0 | 0 |
+| Successful retry or concurrent seal | 400000 | 600000 | 1000000 | 1 |
+| Repeated verification | 400000 | 600000 | 1000000 | 1 |
+| Live fixture after independent 70000 payment confirmation | 470000 | 600000 | 1070000 | 1 |
+
+The seal creates no charges, reserves, advances or settlement. The payment in
+the no-charge fixture is an unused advance. The original opening remains 1000000.
+T12 covers replay and foreign scope, T20 covers competing seals, one-paisa drift
+and rollback, and T23 covers privacy regression. No schema changes.
+
+Run `./mvnw.cmd -o -f services/financial-service/pom.xml verify` with Docker and a
+warm cache, then `python contracts/check.py --bru`. PostgreSQL 17 and Financial
+HTTP are real in the service tests. Fund Setup and Live are HTTP fixtures. Bruno
+uses loopback doubles. Real Fund activation, roster permits, gateway and Android
+remain outside this provider check.

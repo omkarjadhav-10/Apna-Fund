@@ -4,7 +4,9 @@ import static dev.apna.financial.SetupFields.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.*;
+import java.util.Set;
 import java.util.UUID;
+import org.springframework.util.MultiValueMap;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -94,8 +96,22 @@ class BootstrapController {
     }
 
     @GetMapping("/internal/v1/funds/{fundId}/opening-seals/{sealId}")
-    JsonNode verify(@PathVariable String fundId, @PathVariable String sealId) {
-        return service.receipt(uuid(fundId), uuid(sealId));
+    ResponseEntity<JsonNode> verify(@PathVariable String fundId, @PathVariable String sealId,
+            @RequestParam MultiValueMap<String, String> query) {
+        BootstrapService.ExpectedOpening expected = null;
+        if (!query.isEmpty()) {
+            if (!query.keySet().equals(Set.of("openingBatchId", "batchVersion", "rosterVersion"))
+                    || query.values().stream().anyMatch(values -> values.size() != 1)) throw invalid();
+            expected = new BootstrapService.ExpectedOpening(uuid(query.getFirst("openingBatchId")),
+                version(query.getFirst("batchVersion")), version(query.getFirst("rosterVersion")));
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+            .body(service.verify(uuid(fundId), uuid(sealId), expected));
+    }
+
+    private static long version(String value) {
+        if (!value.matches("[1-9][0-9]{0,18}")) throw invalid();
+        return Long.parseLong(value);
     }
 
     private static void validate(JsonNode body, LocalDate today) {
