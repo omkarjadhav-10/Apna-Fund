@@ -1048,4 +1048,122 @@ class SubmissionTest {
             b.assertBalances(false);
         }
     }
+
+    private JsonNode progress(UUID id) {
+        var response = openingRequest(id, "", ADMIN, null, null);
+        assertThat(response.getHeaders().getCacheControl()).contains("no-store");
+        return ok(response);
+    }
+
+    @Test
+    void setupProgressRecoversBatchAndSealWithoutWriting() throws Exception {
+        UUID id = UUID.randomUUID();
+        assertHidden(openingRequest(id, "", ADMIN, null, null));
+        var account = ok(bootstrap(id, UUID.randomUUID(), setupRequest(), INBOUND, ADMIN));
+        String batch = account.get("openingBatchId").asText();
+        var draft = progress(id);
+        assertThat(draft.get("status").asText()).isEqualTo("DRAFT");
+        assertThat(draft.get("openingBatchId").asText()).isEqualTo(batch);
+        assertThat(draft.get("sealId").isNull()).isTrue();
+        assertThat(openingRequest(id, "", MEMBER, null, null).getStatusCode().value()).isEqualTo(403);
+        assertHidden(openingRequest(id, "", OUTSIDER, null, null));
+        ok(openingRequest(id, "", ADMIN, UUID.randomUUID(), opening(batch, 1).put("cashPaise", "399999")));
+        assertThat(progress(id).get("status").asText()).isEqualTo("UNBALANCED");
+        assertThat(progress(id).get("differencePaise").asText()).isEqualTo("-1");
+        ok(openingRequest(id, "", ADMIN, UUID.randomUUID(), opening(batch, 2)));
+        ok(agree(id, batch, MEMBER, UUID.randomUUID(), 3));
+        var partial = progress(id);
+        assertThat(partial.get("status").asText()).isEqualTo("CONFIRMATIONS_PENDING");
+        assertThat(partial.get("confirmedCount").intValue()).isOne();
+        assertThat(partial.get("requiredCount").intValue()).isEqualTo(2);
+        ok(agree(id, batch, ADMIN, UUID.randomUUID(), 3));
+        assertThat(progress(id).get("status").asText()).isEqualTo("READY_TO_SEAL");
+        var receipt = ok(seal(id, batch, UUID.randomUUID(), ADMIN, 3));
+        var sealed = progress(id);
+        assertThat(sealed.get("status").asText()).isEqualTo("SEALED");
+        assertThat(sealed.get("sealId")).isEqualTo(receipt.get("sealId"));
+        assertThat(progress(id)).isEqualTo(sealed);
+        assertThat(db.queryForObject("select count(*) from operations where fund_id=?", Integer.class, id))
+            .isEqualTo(6);
+        accessStatus.set(503);
+        assertThat(openingRequest(id, "", ADMIN, null, null).getStatusCode().value()).isEqualTo(503);
+    }
+
+    @Test
+    void setupImportThroughVerifiedGoLiveKeepsOneFundAndOneOpening() throws Exception {
+        try (var fixture = new SetupHandoffFixture()) {
+            UUID id = fixture.id, key = UUID.randomUUID();
+            var compact = JSON.createObjectNode().put("actorId", value("adminId")).put("rosterVersion", 1);
+            assertHidden(bootstrap(UUID.randomUUID(), key, compact, INBOUND, ADMIN));
+            assertThat(bootstrap(id, key, compact, INBOUND, MEMBER).getStatusCode().value()).isEqualTo(403);
+            var account = ok(bootstrap(id, key, compact, INBOUND, ADMIN));
+            assertThat(ok(bootstrap(id, key, compact, INBOUND, ADMIN))).isEqualTo(account);
+            var expanded = compact.deepCopy();
+            for (String field : List.of("startDate", "contributionPeriods", "rules"))
+                expanded.set(field, fixture.setup.get(field));
+            assertThat(ok(bootstrap(id, key, expanded, INBOUND, ADMIN))).isEqualTo(account);
+            assertThat(db.queryForObject("select start_date from opening_batches where fund_id=?",
+                LocalDate.class, id)).isEqualTo(LocalDate.parse("2026-01-15"));
+            assertThat(db.queryForList("""
+                SELECT contribution FROM fund_rules WHERE fund_id=? AND interest_rate_bps=100
+                    AND loan_limit=1000000 AND max_loan_months=12 AND deadline_day=10
+                    AND grace_days=2 AND penalty_per_day=5000 AND penalty_monthly_cap IS NULL
+                ORDER BY effective_from
+                """, Long.class, id)).containsExactly(50000L, 70000L);
+
+            var draft = progress(id);
+            String batch = draft.get("openingBatchId").asText();
+            var entry = opening(batch, 1).put("cutoff", "2026-12-10").put("cashPaise", "400000")
+                .put("incomePaise", "0").put("expensesPaise", "0");
+            entry.putArray("members").addObject().put("membershipId", fixture.membership.toString())
+                .put("joinedOn", "2026-12-10").put("contributionsPaise", "400000")
+                .put("incomeSharePaise", "0").put("advancePaise", "0").put("unpaidDuesPaise", "0")
+                .putArray("loans");
+            ok(openingRequest(id, "", ADMIN, UUID.randomUUID(), entry));
+            assertThat(progress(id).get("status").asText()).isEqualTo("CONFIRMATIONS_PENDING");
+            ok(agree(id, batch, ADMIN, UUID.randomUUID(), 2));
+            var sealed = ok(seal(id, batch, UUID.randomUUID(), ADMIN, 2));
+            fixture.roster = 2;
+            var stale = progress(id);
+            assertThat(stale.get("status").asText()).isEqualTo("STALE_ROSTER");
+            assertThat(stale.get("sealId").isNull()).isTrue();
+            fixture.roster = 1;
+            var recovered = progress(id);
+            String path = recovered.get("sealId").asText() + "?openingBatchId=" + batch
+                + "&batchVersion=" + recovered.get("batchVersion").asText() + "&rosterVersion=";
+            assertThat(verify(id, path + "2", INBOUND).getStatusCode().value()).isEqualTo(409);
+            var headers = new HttpHeaders();
+            headers.setBearerAuth(ADMIN);
+            String url = "/api/v1/funds/" + id + "/dashboard";
+            assertHidden(http.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class));
+            var verified = ok(verify(id, path + "1", INBOUND));
+            assertThat(verified).isEqualTo(sealed);
+            fixture.simulateLive(verified);
+            assertHidden(openingRequest(id, "", ADMIN, null, null));
+            assertHidden(bootstrap(id, key, compact, INBOUND, ADMIN));
+            var dashboard = ok(http.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class));
+            assertThat(dashboard.path("cashPaise").asText()).isEqualTo("400000");
+            assertThat(dashboard.path("totalPaise").asText()).isEqualTo("400000");
+            assertThat(db.queryForList("select amount from ledger_entries where fund_id=?", Long.class, id))
+                .containsExactly(400000L);
+            assertThat(db.queryForObject("select count(*) from operations where fund_id=?", Integer.class, id))
+                .isEqualTo(4);
+        }
+    }
+
+    @Test
+    void setupRejectsInvalidHistoryAndPartialImportBeforeWriting() throws Exception {
+        UUID id = UUID.randomUUID(), key = UUID.randomUUID();
+        var input = (ObjectNode) setupRequest();
+        var first = (ObjectNode) input.at("/contributionPeriods/0");
+        first.put("monthlyContributionPaise", "0");
+        assertThat(bootstrap(id, key, input, INBOUND, ADMIN).getStatusCode().value()).isEqualTo(422);
+        first.put("monthlyContributionPaise", "50000");
+        ((ObjectNode) input.at("/contributionPeriods/1")).put("fromMonth", "2027-01");
+        assertThat(bootstrap(id, key, input, INBOUND, ADMIN).getStatusCode().value()).isEqualTo(422);
+        input.remove("rules");
+        assertThat(bootstrap(id, key, input, INBOUND, ADMIN).getStatusCode().value()).isEqualTo(422);
+        assertThat(db.queryForObject("select count(*) from fund_accounts where fund_id=?", Integer.class, id))
+            .isZero();
+    }
 }

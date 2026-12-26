@@ -1,5 +1,6 @@
 package dev.apna.financial;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.sun.net.httpserver.HttpExchange;
 import java.io.IOException;
@@ -90,7 +91,40 @@ final class LiveFundService implements AutoCloseable {
         if (result.getExitCode() != 0) throw new IOException(result.getStderr());
     }
 
-    // Route the Live portion of the same scenario to Fund without rewriting either identity.
+    JsonNode createSetup(String actor, UUID key, JsonNode body) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("https://localhost:" + server.getMappedPort(8082)
+                + "/api/v1/funds")).timeout(Duration.ofSeconds(10))
+            .header("Authorization", "Bearer " + actor)
+            .header("Idempotency-Key", key.toString())
+            .header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() != 201) throw new IOException("Setup creation returned " + response.statusCode());
+        return SubmissionTest.JSON.readTree(response.body());
+    }
+
+    // These two fixture operations only touch the disposable Fund container. No Financial
+    // runtime code reads fund_db. Replace them when Fund supplies Setup access and activation.
+    UUID setupAdmin(UUID id, UUID actor) throws Exception {
+        var result = SubmissionTest.PG.execInContainer("psql", "-U", "fund_migration", "-d", "fund_db",
+            "-At", "-v", "ON_ERROR_STOP=1", "-c", """
+            SELECT m.id FROM memberships m JOIN funds f ON f.id=m.fund_id
+            WHERE f.id='%s' AND f.status='SETUP' AND m.user_id='%s' AND m.role='ADMIN'
+            """.formatted(id, actor));
+        if (result.getExitCode() != 0) throw new IOException(result.getStderr());
+        return UUID.fromString(result.getStdout().strip());
+    }
+
+    void simulateLive(UUID id, long roster) throws Exception {
+        var result = SubmissionTest.PG.execInContainer("psql", "-U", "fund_migration", "-d", "fund_db",
+            "-At", "-v", "ON_ERROR_STOP=1", "-c", """
+            UPDATE funds SET status='LIVE' WHERE id='%s' AND status='SETUP' AND roster_version=%d
+            """.formatted(id, roster));
+        if (result.getExitCode() != 0 || !"UPDATE 1".equals(result.getStdout().strip()))
+            throw new IOException("Fixture did not transition the expected Setup fund");
+    }
+
+    // Relay actor-authorized reads and Live membership checks without rewriting identity.
     void forward(HttpExchange exchange) throws IOException {
         var url = URI.create("https://localhost:" + server.getMappedPort(8082) + exchange.getRequestURI());
         var request = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(5));

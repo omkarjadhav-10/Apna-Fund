@@ -379,3 +379,65 @@ because the monthly job is outside B1. No shared Compose volumes are used.
 Real Setup delegation, invitation redemption, lifecycle activation, gateway and
 Android switching are separate integration points for Mangesh. No device or
 external payment is involved in these checks.
+
+## B1-O6 · Financial Setup and go-live integration · omkar/b1-o6-setup-go-live
+
+Omkar · P02 frames 55, 61–64, 84 and 89. Based on #23. See the
+[Financial 1.4 contract](../contracts/financial-bootstrap-v1.json),
+[import request](../contracts/bootstrap-bruno/11-BootstrapSavedSetup.bru)
+and [status example](../contracts/bootstrap-bruno/12-OpeningStatus.bru).
+
+### Handoff to Fund and the Setup client
+
+1. After Fund commits Setup, call POST /internal/v1/funds/{fundId}/bootstrap
+   privately with the Fund service bearer, raw Admin JWT in X-Actor-Token, one
+   UUID Idempotency-Key and the verified actorId and rosterVersion. Do not hold
+   a database lock across this call. Financial checks the delegated subject
+   and fresh Active Setup Admin access before any import.
+2. With just these two fields, Financial reads GET /api/v1/funds?includeSetup=true
+   from Fund using the Admin bearer alone. It selects the exact owned Setup ID
+   and imports startDate, contributionPeriods and rules. The full B1-O1 body is
+   still supported. Partial histories, zero monthly contributions and future
+   periods are invalid. Retry unknown outcomes with the original key. Matching
+   effective input replays the same account, while changed input gives 409.
+3. The Setup Admin can reopen GET /api/v1/funds/{fundId}/opening-balances
+   without a saved batch ID. DRAFT needs entry. UNBALANCED reports the signed
+   difference. CONFIRMATIONS_PENDING shows aggregate counts. READY_TO_SEAL
+   requires a fresh POST seal decision. STALE_ROSTER withholds the seal.
+   Refresh the roster before editing an unsealed draft. Stop on a stale sealed
+   roster pending reconciliation. SEALED returns the verified sealId. This
+   read is uncached and exposes no member figures. Members retain the B1-O3
+   individual review and confirmation paths.
+4. Fund must independently verify the seal against the expected batch and roster
+   using the B1-O4 private GET before changing lifecycle. Neither a sealed status
+   nor a client assertion grants Live access. After Live, Setup reads return 404
+   and ordinary Financial requests require both Live membership and a local seal.
+
+### Integration evidence
+
+Run the B1-O5 prerequisites, then from the repository root run
+
+```powershell
+./mvnw.cmd -o -pl services/fund-service package
+./mvnw.cmd -o -f services/financial-service/pom.xml "-Db1.liveFund=true" verify
+./mvnw.cmd -o -f services/financial-service/pom.xml verify
+python contracts/check.py --bru
+```
+
+The packaged-provider test uses the unchanged Fund JAR for creation, creation
+replay, the saved Setup list and Live access over HTTPS. The Financial HTTP
+service and PostgreSQL 17 are real. The test imports the January 15 start,
+50000 and 70000 paise periods and all seven rule fields. Explicit confirmation
+and sealing produce one 400000 paise opening and four Financial operations.
+Bootstrap and recovery retries add no rows. Cash remains 400000 after activation.
+Principal, dues, reserves, advances, settlements and residual remain zero.
+A separate one-paisa shortfall stays unsealed. T12 replay, T20 reconciliation
+and T23 privacy regressions run with the same suite.
+
+**Remaining Fund boundary.** At #23, internal Fund access returns Live only
+and Fund has no go-live handler. The test supplies the Setup membership snapshot
+and simulates activation only in the disposable Fund database after receipt
+verification. The production Financial service never reads or writes fund_db.
+Without Setup access from Fund, Financial refuses bootstrap. Mangesh owns those
+Fund transitions, gateway routing and the mobile client. No device test or
+production activation was performed.

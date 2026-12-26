@@ -1,5 +1,6 @@
 package dev.apna.financial;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.LocalDate;
 import java.time.Duration;
 import java.net.http.HttpClient;
@@ -19,6 +20,7 @@ class FundAccess {
                     long rosterVersion, Set<UUID> effectiveRoster) {}
 
     private final RestClient client;
+    private final String serviceToken;
     private final JdbcTemplate db;
 
     FundAccess(@Value("${fund.url}") String base, @Value("${fund.token}") String token,
@@ -30,8 +32,8 @@ class FundAccess {
         var http = builder.build();
         var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(2000);
-        client = RestClient.builder().baseUrl(base).requestFactory(factory)
-            .defaultHeaders(h -> h.setBearerAuth(token)).build();
+        serviceToken = token;
+        client = RestClient.builder().baseUrl(base).requestFactory(factory).build();
     }
 
     Snapshot lookup(UUID fund, Jwt principal, LocalDate date) {
@@ -46,6 +48,33 @@ class FundAccess {
             )
             """, Boolean.class, fund)) throw Problem.missing();
         return snapshot;
+    }
+
+    // Fund exposes the creator's original Setup only on its actor-authenticated list.
+    // Never forward the service credential to that public route.
+    JsonNode savedSetup(UUID fund, Jwt actor) {
+        JsonNode list;
+        try {
+            list = client.get().uri("/api/v1/funds?includeSetup=true")
+                .headers(h -> h.setBearerAuth(actor.getTokenValue())).retrieve().body(JsonNode.class);
+        } catch (HttpClientErrorException.NotFound | HttpClientErrorException.Forbidden denied) {
+            throw Problem.missing();
+        } catch (HttpClientErrorException.Unauthorized expired) {
+            throw new Problem(401, "UNAUTHENTICATED", "Authentication required.");
+        } catch (RestClientException failure) {
+            throw Problem.unavailable();
+        }
+        if (list == null || !list.path("items").isArray()) throw Problem.unavailable();
+        JsonNode saved = null;
+        for (var item : list.get("items")) {
+            if (!fund.toString().equals(item.path("id").textValue())) continue;
+            if (saved != null) throw Problem.unavailable();
+            if (!"ADMIN".equals(item.path("role").textValue()) || !item.path("setup").isObject())
+                throw Problem.missing();
+            saved = item.get("setup");
+        }
+        if (saved == null) throw Problem.missing();
+        return saved;
     }
 
     Snapshot setupMember(UUID fund, Jwt principal, LocalDate date) {
@@ -64,6 +93,7 @@ class FundAccess {
         try {
             access = client.get().uri("/internal/v1/funds/{fund}/access?actorId={actor}&on={date}",
                     fund, principal.getSubject(), date)
+                    .headers(h -> h.setBearerAuth(serviceToken))
                     .header("X-Actor-Token", principal.getTokenValue()).retrieve().body(Snapshot.class);
         } catch (HttpClientErrorException.NotFound missing) {
             throw Problem.missing();

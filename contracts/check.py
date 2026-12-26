@@ -99,11 +99,11 @@ for route, (name, *_) in routes.items():
 assert paths["FundAccess"] == ("GET", "/funds/{fundId}/access")
 assert set(ops) == {r[0] for r in routes.values()} | {
     "FundAccess", "BootstrapFinancial", "SealOpening", "GetOpeningSeal",
-    "EnterOpening", "ReviewOpening", "ConfirmOpening"}
+    "EnterOpening", "ReviewOpening", "ConfirmOpening", "GetOpeningStatus"}
 bootstrap_cases = fixtures(ops, paths, example, check, seed)
 print(len(bootstrap_cases), "bootstrap fixtures valid")
 collections = [ROOT.parent / "bruno", ROOT / "internal-bruno", ROOT / "bootstrap-bruno"]
-for folder, count in zip(collections, (7, 4, 10)):
+for folder, count in zip(collections, (7, 4, 12)):
     files = sorted(folder.glob("*.bru"))
     assert len(files) == count
     for file in files:
