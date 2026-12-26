@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:17
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run infrastructure/setup.ps1}
+      IDENTITY_RUNTIME_PASSWORD: ${IDENTITY_RUNTIME_PASSWORD:?Run infrastructure/setup.ps1}
+      IDENTITY_MIGRATION_PASSWORD: ${IDENTITY_MIGRATION_PASSWORD:?Run infrastructure/setup.ps1}
+      FUND_RUNTIME_PASSWORD: ${FUND_RUNTIME_PASSWORD:?Run infrastructure/setup.ps1}
+      FUND_MIGRATION_PASSWORD: ${FUND_MIGRATION_PASSWORD:?Run infrastructure/setup.ps1}
+      FINANCIAL_RUNTIME_PASSWORD: ${FINANCIAL_RUNTIME_PASSWORD:?Run infrastructure/setup.ps1}
+      FINANCIAL_MIGRATION_PASSWORD: ${FINANCIAL_MIGRATION_PASSWORD:?Run infrastructure/setup.ps1}
+      NOTIFICATION_RUNTIME_PASSWORD: ${NOTIFICATION_RUNTIME_PASSWORD:?Run infrastructure/setup.ps1}
+      NOTIFICATION_MIGRATION_PASSWORD: ${NOTIFICATION_MIGRATION_PASSWORD:?Run infrastructure/setup.ps1}
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
+      - ./infrastructure/postgres/check.sh:/check.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  gateway:
+    image: eclipse-temurin:21-jre
+    user: "10001:10001"
+    command: ["java", "-jar", "/app/gateway.jar"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      GATEWAY_KEYSTORE: file:/app/gateway.p12
+      GATEWAY_KEYSTORE_PASSWORD: ${GATEWAY_KEYSTORE_PASSWORD:?Run infrastructure/setup.ps1}
+      IDENTITY_URL: https://identity-service:8081
+      FUND_URL: https://fund-service:8082
+      FINANCIAL_URL: https://financial-service:8083
+    volumes:
+      - ./gateway/target/gateway-0.1.0-SNAPSHOT.jar:/app/gateway.jar:ro
+      - ./.local/gateway.p12:/app/gateway.p12:ro
+
+volumes:
+  data:

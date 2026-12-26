@@ -1,0 +1,8 @@
+target/
+.env
+.local/
+*.p12
+*.key
+*.pem
+.idea/
+*.iml
