@@ -1,0 +1,17 @@
+# Apna Fund Android development build
+
+Use JDK 21, Node 22 and the Android SDK. Follow the root local setup through M3 first, including .local/gateway.pem. The debug config plugin copies only that public certificate into Android resources. Rerun prebuild and rebuild when it changes.
+
+From apps/mobile run the following in PowerShell with an Android emulator running.
+
+```powershell
+npm.cmd ci
+npm.cmd run typecheck
+node --experimental-strip-types --test test/*.mjs
+npx.cmd expo prebuild --platform android --no-install
+adb reverse tcp:8081 tcp:8081
+npx.cmd expo run:android --no-bundler
+npm.cmd start -- --localhost
+```
+
+Open the local Metro URL from the development client. The emulator reaches the HTTPS gateway at 10.0.2.2:8080. Only debug builds expose the Member, Admin and Outsider fixtures. Select Member to see Demo Fund. Sign out, reopen and verify the sign-in screen. Select Outsider to verify the empty state. Sign out while offline clears the local refresh token but cannot revoke it on the server until connectivity is available.

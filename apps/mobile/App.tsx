@@ -1,0 +1,108 @@
+import React, { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
+import { Fund, getFunds, session } from "./src/api";
+import { en } from "./src/en";
+
+export default function App() {
+  const [token, setToken] = useState<string | null>(null);
+  const [funds, setFunds] = useState<Fund[]>([]);
+  const retry = useRef(session.restore);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+
+  async function open(load: () => Promise<string | null>) {
+    retry.current = load;
+    setBusy(true);
+    setError("");
+    try {
+      const access = await load();
+      setToken(access);
+      if (access) retry.current = async () => access;
+      if (access) setFunds((await getFunds(access)).items);
+    } catch (problem) {
+      if (problem instanceof Error && problem.message === "401") {
+        retry.current = session.restore;
+        setToken(null);
+        setFunds([]);
+        await session.logout();
+        setError(en.denied);
+      } else {
+        setError(en.failed);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => { void open(session.restore); }, []);
+
+  async function signOut() {
+    retry.current = session.restore;
+    setToken(null);
+    setFunds([]);
+    setError("");
+    setBusy(true);
+    try {
+      await session.logout();
+    } catch {
+      setError(en.failed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ScrollView style={s.page} contentContainerStyle={s.content}>
+      <StatusBar barStyle="dark-content" />
+      <Text style={s.brand}>{en.brand}</Text>
+      <Text accessibilityRole="header" style={s.heading}>{token ? en.funds : en.signIn}</Text>
+      {busy ? <ActivityIndicator size="large" color="#086B56" /> : <>
+        {error ? <View style={s.stack}>
+          <Text accessibilityRole="alert" style={s.problem}>{error}</Text>
+          <Button label={en.retry} onPress={() => open(retry.current)} />
+        </View> : null}
+        {token ? <>
+          {!error && funds.length === 0 && <Text style={s.text}>{en.empty}</Text>}
+          {!error && funds.map(fund => (
+            <View key={fund.id} style={s.row}>
+              <Text style={s.name}>{fund.name}</Text>
+              <Text style={s.text}>{en.roles[fund.role]}</Text>
+            </View>
+          ))}
+          <Button label={en.signOut} onPress={signOut} secondary />
+        </> : __DEV__ ? <>
+          <Text style={s.text}>{en.test}</Text>
+          {Object.entries(en.accounts).map(([key, label]) => (
+            <Button key={key} label={label} secondary={key !== "member"}
+              onPress={() => open(() => session.login("local-" + key))} />
+          ))}
+        </> : <Text style={s.text}>{en.unavailable}</Text>}
+      </>}
+    </ScrollView>
+  );
+}
+
+function Button({ label, onPress, secondary = false }: {
+  label: string; onPress: () => void; secondary?: boolean;
+}) {
+  return <Pressable accessibilityRole="button" onPress={onPress}
+    style={({ pressed }) => [s.button, secondary && s.light, pressed && s.pressed]}>
+    <Text style={[s.buttonText, secondary && s.brand]}>{label}</Text>
+  </Pressable>;
+}
+
+const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: "#FAFBF8" },
+  content: { padding: 24, paddingTop: 76, paddingBottom: 56, gap: 16 },
+  stack: { gap: 12 },
+  brand: { fontWeight: "700", color: "#086B56", fontSize: 17 },
+  heading: { fontSize: 34, fontWeight: "700", color: "#142E2B", marginBottom: 20 },
+  row: { borderBottomWidth: 1, borderColor: "#DFE6E1", paddingVertical: 20, gap: 6 },
+  name: { fontSize: 21, fontWeight: "600", color: "#142E2B" },
+  text: { fontSize: 17, color: "#48645D" },
+  problem: { fontSize: 16, color: "#963613" },
+  button: { backgroundColor: "#103E38", borderRadius: 15, padding: 16, alignItems: "center" },
+  buttonText: { fontSize: 17, fontWeight: "700", color: "white" },
+  light: { backgroundColor: "#E6F2EB" },
+  pressed: { opacity: 0.7 },
+});
