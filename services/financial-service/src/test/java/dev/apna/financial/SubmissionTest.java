@@ -13,10 +13,14 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.time.*;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -35,6 +39,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.MountableFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.liquibase.change-log=classpath:db/changelog/db.changelog-master.sql",
@@ -141,7 +146,7 @@ class SubmissionTest {
     static String token(String actor, String audience) {
         var encoder = new NimbusJwtEncoder(new ImmutableJWKSet<>(new com.nimbusds.jose.jwk.JWKSet(SIGNER)));
         var claims = JwtClaimsSet.builder().issuer("apna-identity").subject(value(actor))
-            .audience(java.util.List.of(audience)).issuedAt(Instant.now())
+            .audience(List.of(audience)).issuedAt(Instant.now())
             .expiresAt(Instant.now().plusSeconds(600)).build();
         return encoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
     }
@@ -302,14 +307,68 @@ class SubmissionTest {
         }
     }
 
+    // Hold the account until PostgreSQL sees both HTTP requests waiting. Starting
+    // futures together alone can silently exercise two sequential decisions.
+    record Decision(String key, ResponseEntity<JsonNode> response) {}
+
+    List<Decision> race(String id, String firstKey, String secondKey) throws Exception {
+        String fund = value("fundId");
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var requests = new ArrayList<Future<Decision>>();
+            try (var lock = db.getDataSource().getConnection()) {
+                lock.setAutoCommit(false);
+                try (var statement = lock.prepareStatement(
+                        "SELECT id FROM fund_accounts WHERE fund_id=? FOR UPDATE")) {
+                    statement.setObject(1, UUID.fromString(fund));
+                    try (var rows = statement.executeQuery()) {
+                        assertThat(rows.next()).isTrue();
+                    }
+                    for (var key : List.of(firstKey, secondKey)) {
+                        requests.add(workers.submit(() -> new Decision(key, confirm(ADMIN, fund, id, key))));
+                    }
+                    await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                        assertThat(db.queryForObject("""
+                            SELECT count(*) FROM pg_stat_activity
+                            WHERE datname=current_database() AND usename=current_user
+                              AND wait_event_type='Lock' AND query ILIKE '%fund_accounts%for update%'
+                            """, Integer.class)).isEqualTo(2));
+                } finally {
+                    lock.rollback();
+                }
+            }
+            return List.of(requests.get(0).get(), requests.get(1).get());
+        }
+    }
+
     @Test
-    void racingDecisionsPostOnce() {
+    void racingDecisionsPostOnce() throws Exception {
         String id = pending("70000"), f = value("fundId");
-        var other = CompletableFuture.supplyAsync(() -> confirm(ADMIN, f, id, value("confirmKey")));
-        var current = confirm(ADMIN, f, id, UUID.randomUUID().toString());
-        assertThat(java.util.List.of(current.getStatusCode().value(), other.join().getStatusCode().value()))
+        var decisions = race(id, value("confirmKey"), UUID.randomUUID().toString());
+        assertThat(decisions).extracting(d -> d.response().getStatusCode().value())
             .containsExactlyInAnyOrder(200, 409);
+        for (var decision : decisions) {
+            var result = decision.response();
+            var retry = confirm(ADMIN, f, id, decision.key());
+            assertThat(retry.getStatusCode()).isEqualTo(result.getStatusCode());
+            if (result.getStatusCode().is2xxSuccessful()) {
+                assertThat(result.getBody().path("id").asText()).isEqualTo(id);
+                assertThat(retry.getBody()).isEqualTo(result.getBody());
+                assertThat(db.queryForObject("""
+                    SELECT o.idempotency_key::text FROM operations o
+                    JOIN ledger_entries e ON e.operation_id=o.id
+                    JOIN payment_allocations a ON a.ledger_entry_id=e.id
+                    WHERE a.payment_id=? AND a.amount=70000 AND e.amount=a.amount
+                      AND e.direction='IN' AND e.entry_type='CONTRIBUTION'
+                    """, String.class, UUID.fromString(id))).isEqualTo(decision.key());
+            } else {
+                assertThat(result.getBody().path("code").asText()).isEqualTo("ALREADY_DECIDED");
+                assertThat(retry.getBody().path("code").asText()).isEqualTo("ALREADY_DECIDED");
+            }
+        }
+        assertThat(db.queryForObject("select count(*) from operations", Integer.class)).isEqualTo(2);
         assertThat(db.queryForObject("select cash from fund_accounts", Long.class)).isEqualTo(70000L);
+        assertThat(db.queryForObject("select version from fund_accounts", Long.class)).isOne();
+        assertThat(db.queryForObject("select amount-paid_amount-waived_amount from charges", Long.class)).isZero();
         assertThat(db.queryForObject("select count(*) from ledger_entries", Integer.class)).isOne();
         assertThat(db.queryForObject("select count(*) from payment_allocations", Integer.class)).isOne();
     }
@@ -334,11 +393,11 @@ class SubmissionTest {
     }
 
     @Test
-    void concurrentSameKeyAndDifferentPaymentTarget() {
+    void concurrentSameKeyAndDifferentPaymentTarget() throws Exception {
         String id = pending("10000"), f = value("fundId"), key = value("confirmKey");
-        var other = CompletableFuture.supplyAsync(() -> confirm(ADMIN, f, id, key));
-        var current = confirm(ADMIN, f, id, key);
-        var parallel = other.join();
+        var decisions = race(id, key, key);
+        var current = decisions.get(0).response();
+        var parallel = decisions.get(1).response();
         assertThat(current.getStatusCode().value()).isEqualTo(200);
         assertThat(parallel.getStatusCode().value()).isEqualTo(200);
         assertThat(current.getBody()).isEqualTo(parallel.getBody());

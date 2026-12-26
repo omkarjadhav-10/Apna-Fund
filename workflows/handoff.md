@@ -109,3 +109,29 @@ Amounts in paise from the O1 contribution scenario. Unaffected balances remain a
 | Pending | 0 | 0 | 70000 | 0 | 0 | 0 | 0 | 0 |
 | Confirmed | 70000 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
 | Replay | 70000 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+
+## O7 · Confirmation races and restart evidence · test/O7-race-demo
+
+Omkar owns Financial verification. Mangesh reviews gateway and client integration. P05 Verify payment (5:328) → P06 Confirmed (7:718) and Ledger (4:431). Base e68f4c7, Java 21, PostgreSQL 17, local synthetic identities and a fresh O1 volume. Only SubmissionTest.java and this handoff changed. No migration, contract or runtime changes.
+
+### Results
+
+- **T11 passed.** Member POST payments returned 201 twice for the same fund and key with payment ID d0901b2d-2e33-4d55-a0df-ed4fd5b50195. Changing 70000 to 70001 returned 409 KEY_CONFLICT (trace 84af9e3e-0297-49d1-9e3f-e0373c09cdbc). Outsider received 404. Member self-confirmation returned 403 (6a3b70f7-73e8-4bfd-b7e8-f35ae5be29ba). Send an empty confirmation body. A probe with JSON null returned 422 before authorization.
+- **T12 passed.** Bruno 4.4.0 ran all seven requests through HTTPS with local Identity, Fund and Financial. Admin POST payments/{id}/confirm replay returned 200 with the original payment. Foreign fund replay returned 404 (78959f8e-a580-449e-9f3c-916d573b7b51). Fresh Member and Admin sessions saw the same contribution 6d6a4a05-24ae-4808-a62f-55c1bcd5afbb before and after restarting all four Java services. The entry kept the payment date 10 Dec 2026. Review occurred 26 Dec IST.
+- **Race and rollback passed.** PostgreSQL Testcontainers with fixture Fund access. Hold the account row until two HTTP confirmations are waiting for locks. Same key yields two matching 200 responses. Distinct keys yield 200 and 409 ALREADY_DECIDED. Both outcomes survive retry. Only the winning operation links to the allocation and journal. The separate imbalance test rolls back and allows key reuse after fixture correction.
+
+| PostgreSQL checkpoint | Cash | Dues | Operations | Allocations | Entries | Account version |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Seed | 0 | 70000 | 0 | 0 | 0 | 0 |
+| Pending and retry | 0 | 70000 | 1 | 0 | 0 | 0 |
+| Confirmed | 70000 | 0 | 2 | 1 | 1 | 1 |
+| Replay | 70000 | 0 | 2 | 1 | 1 | 1 |
+| Restart and replay | 70000 | 0 | 2 | 1 | 1 | 1 |
+
+Amounts in paise. Principal, reserves, waiting exits and residual stayed zero. No advance or gross settlement in this fixture. Closing cash plus principal equals the single 70000 contribution. Submit operation 74df104e-bde9-4e92-b845-41ba6c430bcc and Confirm operation 27965a58-4db7-4a9c-bc45-c9c531138aaa remained unchanged after replay.
+
+### Reproduction and gaps
+
+Run `./mvnw.cmd -o verify` (4 gateway tests, no Identity or Fund unit tests) and `./mvnw.cmd -o -f services/financial-service/pom.xml verify` (7 tests passed twice). Omit -o without a warm cache. Follow [M7 setup](../docs/LOCAL_SETUP.md#member-and-reviewer) on a fresh project. At pending, run `bru run --env-file <private-file>` from bruno with O1 seed values, baseUrl, local-member as googleIdToken and fresh memberToken and adminToken. Reuse the original confirmKey and payment ID for replay. Restart services with the same database and verify both sessions. On dynamic ports rediscover the gateway with `docker compose port gateway 8080`. The first post-restart probe used the old port and failed to connect.
+
+Mobile typecheck, 11 Node and 9 renderer tests passed including offline controls. Two physical Android sessions, Google and UPI remain unverified. Mangesh and Omkar should repeat on devices before pilot. Linked reversals and combined imbalance/concurrency testing remain outside this contribution demo.
