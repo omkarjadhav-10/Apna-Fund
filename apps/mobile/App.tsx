@@ -3,7 +3,8 @@ import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, Text, 
 import { BackHandler } from "react-native";
 import { FundHome } from "./src/features/home/FundHome";
 import { createFundClient } from "./src/features/funds/client";
-import { Fund, getFunds, request, session } from "./src/api";
+import { googleClientId, googleToken } from "./src/features/auth/google";
+import { Fund, getProfile, Profile, getFunds, request, session } from "./src/api";
 import { en } from "./src/en";
 
 export default function App() {
@@ -12,6 +13,8 @@ export default function App() {
 
 export function AppShell({ auth }: { auth: typeof session }) {
   const [token, setToken] = useState<string | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [showProfile, setShowProfile] = useState(false);
   const [funds, setFunds] = useState<Fund[]>([]);
   const [selection, setSelection] = useState<{
     fund: Fund; client: ReturnType<typeof createFundClient>;
@@ -21,6 +24,8 @@ export function AppShell({ auth }: { auth: typeof session }) {
   const [error, setError] = useState("");
 
   async function open(load: () => Promise<string | null>) {
+    setProfile(null);
+    setShowProfile(false);
     retry.current = load;
     setBusy(true);
     setError("");
@@ -28,7 +33,11 @@ export function AppShell({ auth }: { auth: typeof session }) {
       const access = await load();
       setToken(access);
       if (access) retry.current = async () => access;
-      if (access) setFunds((await getFunds(access)).items);
+      if (access) {
+        const [me, list] = await Promise.all([getProfile(access), getFunds(access)]);
+        setProfile(me);
+        setFunds(list.items);
+      }
     } catch (problem) {
       if (problem instanceof Error && problem.message === "401") {
         retry.current = auth.restore;
@@ -74,6 +83,8 @@ export function AppShell({ auth }: { auth: typeof session }) {
   }, [selection]);
 
   async function signOut() {
+    setShowProfile(false);
+    setProfile(null);
     selection?.client.close();
     setSelection(null);
     retry.current = auth.restore;
@@ -115,6 +126,14 @@ export function AppShell({ auth }: { auth: typeof session }) {
           <Button label={en.retry} onPress={() => open(retry.current)} />
         </View> : null}
         {token ? <>
+          {profile && <>
+            <Button label={showProfile ? en.hideProfile : en.profile}
+              secondary onPress={() => setShowProfile(!showProfile)} />
+            {showProfile && <View style={s.stack}>
+              {!!profile.name && <Text style={s.name}>{profile.name}</Text>}
+              <Text style={s.text}>{profile.email}</Text>
+            </View>}
+          </>}
           {!error && funds.length === 0 && <Text style={s.text}>{en.empty}</Text>}
           {!error && funds.map(fund => (
             <Pressable accessibilityRole="button" key={fund.id} style={s.row} onPress={() => select(fund)}>
@@ -123,7 +142,12 @@ export function AppShell({ auth }: { auth: typeof session }) {
             </Pressable>
           ))}
           <Button label={en.signOut} onPress={signOut} secondary />
-        </> : __DEV__ ? <>
+        </> : googleClientId ? (
+          <Button label={en.google} onPress={() => open(async () => {
+            const idToken = await googleToken();
+            return idToken ? auth.login(idToken) : null;
+          })} />
+        ) : __DEV__ ? <>
           <Text style={s.text}>{en.test}</Text>
           {Object.entries(en.accounts).map(([key, label]) => (
             <Button key={key} label={label} secondary={key !== "member"}

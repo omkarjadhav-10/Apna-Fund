@@ -31,7 +31,8 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: local
+      SPRING_PROFILES_ACTIVE: ${IDENTITY_PROFILE:-local}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       IDENTITY_RUNTIME_PASSWORD: ${IDENTITY_RUNTIME_PASSWORD:?Run infrastructure/setup.ps1}
       IDENTITY_MIGRATION_PASSWORD: ${IDENTITY_MIGRATION_PASSWORD:?Run infrastructure/setup.ps1}
       IDENTITY_KEYSTORE_PASSWORD: ${IDENTITY_KEYSTORE_PASSWORD:?Run infrastructure/setup.ps1}

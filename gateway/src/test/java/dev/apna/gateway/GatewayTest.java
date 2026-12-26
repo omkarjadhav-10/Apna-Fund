@@ -52,6 +52,12 @@ class GatewayTest {
     }
 
     @Test
+    void profileRequiresAuthenticationEvenWithSpoofedActor() {
+        client.get().uri("/api/v1/me").header("X-Actor-Id", "00000000-0000-0000-0000-000000000003")
+                .exchange().expectStatus().isUnauthorized();
+    }
+
+    @Test
     void healthIsPublic() {
         client.get().uri("/actuator/health").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.status").isEqualTo("UP");

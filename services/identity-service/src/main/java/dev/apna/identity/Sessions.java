@@ -33,10 +33,10 @@ class Sessions {
     @Transactional
     public Tokens signIn(Subjects.Subject subject) {
         UUID id = db.sql("""
-                INSERT INTO users (id, google_sub, email) VALUES (?, ?, ?)
-                ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email
+                INSERT INTO users (id, google_sub, display_name, email) VALUES (?, ?, ?, ?)
+                ON CONFLICT (google_sub) DO UPDATE SET email = excluded.email, display_name = excluded.display_name
                 RETURNING id
-                """).params(subject.initialId(), subject.googleSub(), subject.email())
+                """).params(subject.initialId(), subject.googleSub(), subject.name(), subject.email())
                 .query(UUID.class).single();
         return issue(id);
     }

@@ -1,9 +1,12 @@
 export const en = {
   brand: "Apna Fund",
   signIn: "Sign in",
+  google: "Continue with Google",
+  profile: "My profile",
+  hideProfile: "Hide profile",
   test: "Local test accounts",
   accounts: { member: "Member", admin: "Admin", outsider: "Outsider" },
-  unavailable: "Sign-in is available in the local development build.",
+  unavailable: "Google sign-in needs configuration.",
   funds: "My Funds",
   home: "Home",
   switchFund: "Switch fund",

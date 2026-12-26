@@ -7,11 +7,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
 @Configuration
 class Subjects {
-    record Subject(UUID initialId, String googleSub, String email) {}
+    record Subject(UUID initialId, String googleSub, String name, String email) {}
 
     interface Verifier {
         Subject verify(String token);
@@ -29,7 +30,7 @@ class Subjects {
                 case "local-outsider" -> 4;
                 default -> throw new InvalidCredential();
             };
-            return new Subject(new UUID(0, suffix), token, token + "@example.invalid");
+            return new Subject(new UUID(0, suffix), token, token.substring(6), token + "@example.invalid");
         };
     }
 
@@ -38,6 +39,10 @@ class Subjects {
     Verifier google(@Value("${GOOGLE_CLIENT_ID}") String clientId) {
         if (clientId.isBlank()) throw new IllegalArgumentException("Google client ID required");
         var decoder = NimbusJwtDecoder.withJwkSetUri("https://www.googleapis.com/oauth2/v3/certs").build();
+        return verifiedGoogle(clientId, decoder);
+    }
+
+    static Verifier verifiedGoogle(String clientId, JwtDecoder decoder) {
         return token -> {
             try {
                 var jwt = decoder.decode(token);
@@ -50,7 +55,8 @@ class Subjects {
                         || email == null || email.isBlank()) {
                     throw new InvalidCredential();
                 }
-                return new Subject(UUID.randomUUID(), jwt.getSubject(), email);
+                String name = jwt.getClaimAsString("name");
+                return new Subject(UUID.randomUUID(), jwt.getSubject(), name == null ? "" : name.strip(), email);
             } catch (JwtException ex) {
                 throw new InvalidCredential();
             }

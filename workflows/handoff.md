@@ -143,3 +143,15 @@ Mangesh / Omkar, base bbc12ca. P05 Submitted (3:173) and Verify payment (5:328) 
 Follow docs/LOCAL_SETUP.md, Member and reviewer. The opt-in app test passed on two fresh local stacks using separate Member and Admin sessions through HTTPS Gateway, Identity, Fund, Financial and PostgreSQL. Member submitted the O1 fixture and had no confirmation control. Admin refreshed and confirmed. After fund reselection both saw one contribution, ₹700 cash and total, zero dues and an empty queue via --verify. Both signed out. Entry 9fbde8be-599c-485e-ae02-40c745cd9324 survived the four-service restart. The second run returned 8fac001e-3dfe-4224-b4c5-b4fb58dfd465. No request trace IDs were captured.
 
 TypeScript, 11 Node tests, 9 standard Jest tests, the live app test, Fund access probe and Android Hermes bundle export passed. The live test substitutes native storage, network state, HTTPS transport and UUIDs and uses local Google fixtures. No real payments. Two simultaneous Android devices and live Google sign-in remain unverified. One AVD was configured and no physical devices were connected.
+
+## B1-M1: Add Android Google sign-in and private profile
+
+P01 · Sign in (5:200), My Funds (5:131), Profile (5:76). B1-M1 only.
+
+- Connect Android Google sign-in to the existing verified Identity exchange. Keep synthetic sign-in behind local configuration and the development build.
+- Persist the display name on sign-in and return the authenticated user's own profile through GET /api/v1/me. My Funds loads memberships separately and clears profile state at sign-out.
+- Add the versioned contract, local smoke test, Bruno example and setup notes in apps/mobile/README.md.
+
+Verified with Java 21 and Node 22. Maven verify passed (5 gateway and 2 Identity tests), TypeScript, 11 Node tests, 10 Jest tests and Android bundle export passed. Local HTTPS and Bruno passed on the upgraded PostgreSQL database. Two users remained isolated, repeat sign-in preserved identity, and invalid credentials were rejected. No financial writes. The opt-in M7 payment demo was skipped.
+
+The native account picker and Google claims were simulated in tests. Live Google sign-in needs the public Web client ID and a registered Android signing certificate. A native device build and fresh database installation were not tested for this PR.
