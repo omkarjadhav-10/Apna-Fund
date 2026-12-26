@@ -1,0 +1,106 @@
+--liquibase formatted sql
+
+--changeset omkar:o2-01 dbms:postgresql
+CREATE TABLE fund_accounts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    fund_id uuid NOT NULL UNIQUE,
+    opening_net bigint NOT NULL DEFAULT 0,
+    cash bigint NOT NULL DEFAULT 0 CHECK (cash >= 0),
+    outstanding_principal bigint NOT NULL DEFAULT 0 CHECK (outstanding_principal >= 0),
+    reserved bigint NOT NULL DEFAULT 0 CHECK (reserved >= 0 AND reserved <= cash),
+    waiting_exits bigint NOT NULL DEFAULT 0 CHECK (waiting_exits >= 0),
+    residual bigint NOT NULL DEFAULT 0,
+    version bigint NOT NULL DEFAULT 0 CHECK (version >= 0),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+GRANT SELECT, INSERT ON fund_accounts TO financial_runtime;
+GRANT UPDATE (cash, outstanding_principal, reserved, waiting_exits, residual, version)
+    ON fund_accounts TO financial_runtime;
+
+--changeset omkar:o2-02 dbms:postgresql
+CREATE TABLE operations (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    fund_id uuid NOT NULL REFERENCES fund_accounts(fund_id),
+    actor_id uuid NOT NULL,
+    route text NOT NULL CHECK (btrim(route) <> ''),
+    request_digest text NOT NULL CHECK (btrim(request_digest) <> ''),
+    idempotency_key uuid NOT NULL,
+    transition_status text NOT NULL CHECK (transition_status IN ('PENDING','COMPLETED','FAILED')),
+    response_status smallint CHECK (response_status BETWEEN 100 AND 599),
+    response jsonb,
+    delivery_status text NOT NULL DEFAULT 'PENDING',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (fund_id, idempotency_key),
+    UNIQUE (fund_id, id),
+    CHECK (transition_status <> 'COMPLETED' OR (response_status IS NOT NULL AND response IS NOT NULL))
+);
+GRANT SELECT, INSERT ON operations TO financial_runtime;
+GRANT UPDATE (transition_status, response_status, response, delivery_status)
+    ON operations TO financial_runtime;
+
+--changeset omkar:o2-03 dbms:postgresql
+CREATE TABLE charges (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    fund_id uuid NOT NULL REFERENCES fund_accounts(fund_id),
+    membership_id uuid NOT NULL,
+    type text NOT NULL CHECK (type IN ('CONTRIBUTION','INTEREST','PENALTY','CATCH_UP')),
+    cycle_month date NOT NULL CHECK (extract(day FROM cycle_month) = 1),
+    charge_date date NOT NULL,
+    loan_id uuid,
+    amount bigint NOT NULL CHECK (amount > 0),
+    paid_amount bigint NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+    waived_amount bigint NOT NULL DEFAULT 0 CHECK (waived_amount >= 0),
+    status text GENERATED ALWAYS AS (
+        CASE WHEN paid_amount = amount - waived_amount THEN 'SETTLED'
+             WHEN paid_amount > 0 OR waived_amount > 0 THEN 'PARTIAL'
+             ELSE 'DUE' END
+    ) STORED,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (fund_id, id),
+    CHECK (paid_amount <= amount - waived_amount),
+    CHECK ((type = 'INTEREST') = (loan_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX contribution_cycle ON charges (fund_id, membership_id, cycle_month)
+    WHERE type = 'CONTRIBUTION';
+CREATE UNIQUE INDEX interest_cycle ON charges (fund_id, loan_id, cycle_month)
+    WHERE type = 'INTEREST';
+CREATE UNIQUE INDEX penalty_day ON charges (fund_id, membership_id, charge_date)
+    WHERE type = 'PENALTY';
+GRANT SELECT, INSERT ON charges TO financial_runtime;
+GRANT UPDATE (paid_amount, waived_amount) ON charges TO financial_runtime;
+
+--changeset omkar:o2-04 dbms:postgresql
+CREATE TABLE ledger_entries (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    fund_id uuid NOT NULL REFERENCES fund_accounts(fund_id),
+    operation_id uuid NOT NULL,
+    entry_type text NOT NULL CHECK (entry_type IN (
+        'CONTRIBUTION','INTEREST','PENALTY','OTHER_INCOME','ADVANCE_IN','ADVANCE_USED',
+        'ADVANCE_REFUND','LOAN_OUT','PRINCIPAL_IN','EXPENSE','WRITE_OFF','SETTLEMENT','OPENING','REVERSAL')),
+    direction text NOT NULL CHECK (direction IN ('IN','OUT')),
+    amount bigint NOT NULL CHECK (amount > 0),
+    membership_id uuid,
+    source_type text NOT NULL,
+    source_id uuid NOT NULL,
+    effective_date date NOT NULL,
+    is_opening boolean NOT NULL DEFAULT false,
+    reverses_id uuid,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (fund_id, id),
+    UNIQUE (fund_id, reverses_id),
+    FOREIGN KEY (fund_id, operation_id) REFERENCES operations(fund_id, id),
+    FOREIGN KEY (fund_id, reverses_id) REFERENCES ledger_entries(fund_id, id),
+    CHECK ((entry_type = 'REVERSAL') = (reverses_id IS NOT NULL)),
+    CHECK (reverses_id <> id),
+    CHECK (is_opening = (entry_type = 'OPENING'))
+);
+CREATE INDEX ledger_history ON ledger_entries (fund_id, effective_date, id);
+REVOKE ALL ON ledger_entries FROM PUBLIC, financial_runtime;
+GRANT SELECT, INSERT ON ledger_entries TO financial_runtime;
+
+--changeset omkar:o2-05 dbms:postgresql context:@local-demo
+-- O1 member actor 0002 maps to Fund membership 0012. Dues are not receipts.
+INSERT INTO fund_accounts (fund_id) VALUES ('00000000-0000-0000-0000-000000000001');
+INSERT INTO charges (fund_id, membership_id, type, cycle_month, charge_date, amount)
+VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000012',
+        'CONTRIBUTION', DATE '2026-12-01', DATE '2026-12-01', 70000);
