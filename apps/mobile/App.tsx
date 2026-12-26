@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
 import { BackHandler } from "react-native";
-import { FundHome } from "./src/features/funds/FundHome";
+import { FundHome } from "./src/features/home/FundHome";
 import { createFundClient } from "./src/features/funds/client";
 import { Fund, getFunds, request, session } from "./src/api";
 import { en } from "./src/en";
