@@ -52,3 +52,15 @@ export function rupees(paise: string) {
   return "₹" + BigInt(digits.slice(0, -2)).toLocaleString("en-IN")
     + (fraction === "00" ? "" : "." + fraction);
 }
+
+export function canOpenReview(role: Fund["role"]) {
+  return role === "ADMIN" || role === "VICE_ADMIN";
+}
+
+// The list endpoint also returns the payer's own entries. Only Financial can
+// decide whether this particular reviewer may confirm a given payment.
+export async function reviewQueue({ role, client }: Pick<FundScreenProps, "role" | "client">) {
+  if (!canOpenReview(role)) throw new Error("403");
+  const { items } = await client.payments();
+  return items.filter(item => item.status === "SUBMITTED");
+}
