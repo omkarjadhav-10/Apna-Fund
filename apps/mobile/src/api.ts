@@ -16,18 +16,24 @@ export async function request(path: string, options: RequestInit): Promise<Respo
   }
 }
 
-export const session = createSession({
+export const session = createAppSession({
   load: () => SecureStore.getItemAsync(key),
   save: value => SecureStore.setItemAsync(key, value),
   clear: () => SecureStore.deleteItemAsync(key),
-}, async (action, token) => {
+});
+
+export function createAppSession(vault: Parameters<typeof createSession>[0]) {
+  return createSession(vault, exchange);
+}
+
+async function exchange(action: "google" | "refresh" | "logout", token: string) {
   const result = await request("/auth/" + action, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(action === "google" ? { idToken: token } : { refreshToken: token }),
   });
   return result.status === 204 ? null : result.json();
-});
+}
 
 export type Fund = { id: string; name: string; role: "MEMBER" | "ADMIN" | "VICE_ADMIN" };
 export async function getFunds(token: string): Promise<{ items: Fund[] }> {

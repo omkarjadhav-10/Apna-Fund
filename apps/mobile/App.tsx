@@ -7,12 +7,16 @@ import { Fund, getFunds, request, session } from "./src/api";
 import { en } from "./src/en";
 
 export default function App() {
+  return <AppShell auth={session} />;
+}
+
+export function AppShell({ auth }: { auth: typeof session }) {
   const [token, setToken] = useState<string | null>(null);
   const [funds, setFunds] = useState<Fund[]>([]);
   const [selection, setSelection] = useState<{
     fund: Fund; client: ReturnType<typeof createFundClient>;
   } | null>(null);
-  const retry = useRef(session.restore);
+  const retry = useRef(auth.restore);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
 
@@ -27,10 +31,10 @@ export default function App() {
       if (access) setFunds((await getFunds(access)).items);
     } catch (problem) {
       if (problem instanceof Error && problem.message === "401") {
-        retry.current = session.restore;
+        retry.current = auth.restore;
         setToken(null);
         setFunds([]);
-        await session.logout();
+        await auth.logout();
         setError(en.denied);
       } else {
         setError(en.failed);
@@ -40,7 +44,7 @@ export default function App() {
     }
   }
 
-  useEffect(() => { void open(session.restore); }, []);
+  useEffect(() => { void open(auth.restore); }, []);
 
   function select(fund: Fund) {
     if (!token) return;
@@ -72,13 +76,13 @@ export default function App() {
   async function signOut() {
     selection?.client.close();
     setSelection(null);
-    retry.current = session.restore;
+    retry.current = auth.restore;
     setToken(null);
     setFunds([]);
     setError("");
     setBusy(true);
     try {
-      await session.logout();
+      await auth.logout();
     } catch {
       setError(en.failed);
     } finally {
@@ -123,7 +127,7 @@ export default function App() {
           <Text style={s.text}>{en.test}</Text>
           {Object.entries(en.accounts).map(([key, label]) => (
             <Button key={key} label={label} secondary={key !== "member"}
-              onPress={() => open(() => session.login("local-" + key))} />
+              onPress={() => open(() => auth.login("local-" + key))} />
           ))}
         </> : <Text style={s.text}>{en.unavailable}</Text>}
       </>}
