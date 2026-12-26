@@ -11,10 +11,11 @@ post {
 }
 
 auth:bearer {
-  token: {{serviceToken}}
+  token: {{bootstrapServiceToken}}
 }
 
 headers {
+  X-Actor-Token: {{adminToken}}
   Idempotency-Key: 00000000-0000-0000-0000-000000000205
 }
 

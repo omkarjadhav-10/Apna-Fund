@@ -144,6 +144,108 @@ Follow docs/LOCAL_SETUP.md, Member and reviewer. The opt-in app test passed on t
 
 TypeScript, 11 Node tests, 9 standard Jest tests, the live app test, Fund access probe and Android Hermes bundle export passed. The live test substitutes native storage, network state, HTTPS transport and UUIDs and uses local Google fixtures. No real payments. Two simultaneous Android devices and live Google sign-in remain unverified. One AVD was configured and no physical devices were connected.
 
+## B1-O2 · Financial bootstrap · omkar/b1-o2-financial-bootstrap
+
+Omkar · P02 frames 55, 61–64 and 89. Peer integration with Mangesh on Fund.
+See [B1-O1](../contracts/B1-O1.md) and the [HTTP contract](../contracts/financial-bootstrap-v1.json).
+Changes stay in Financial, its fixtures and this handoff.
+
+- Set Financial property `financial.bootstrap-token` privately for inbound Fund calls.
+  An empty value disables private calls. Use a separate credential from the outbound
+  `FUND_SERVICE_TOKEN`. Bruno uses `bootstrapServiceToken` for the inbound credential.
+  Bootstrap also requires the raw delegated Admin JWT in `X-Actor-Token`, matching
+  actorId. The seal action uses the Admin JWT as bearer. Verification accepts only
+  the Fund service credential. Keep both internal paths private.
+- Financial checks Active Setup Admin and the IST roster via Fund before locking.
+  It stores the real start date and ordered effective months. A period ends when
+  the next starts. Only contribution varies in the bootstrap history supplied by B1-O1.
+- Use one UUID key per intent. The existing operations constraint reserves a key
+  per fund. Changed actor, route, target or canonical JSON returns 409 KEY_CONFLICT.
+  Retry an unknown outcome unchanged. Duplicate creation with a fresh key returns
+  409 ALREADY_BOOTSTRAPPED. Sealing requires the reviewed cutoff, matching versions,
+  balanced totals and the exact set of confirming membership IDs.
+- Apply Liquibase `omkar:b1-o2-01` after the payment schema. Correct forward with
+  another changeset. Leave existing accounts and posted history intact.
+
+| PostgreSQL test checkpoint | Cash | Principal | Opening net | Opening journal delta |
+| --- | ---: | ---: | ---: | ---: |
+| New draft or refused seal | 0 | 0 | 0 | 0 |
+| Confirmed zero opening | 0 | 0 | 0 | 0 |
+| Reviewed nonzero opening | 400000 | 600000 | 1000000 | 1000000 |
+| Identical replay | 400000 | 600000 | 1000000 | 0 |
+
+All values in paise. No charges, reserves, advances, settlements or residual changes.
+The OPENING entry records the baseline at cutoff. It is excluded from later flows.
+No payment date or transfer is involved.
+
+Run `./mvnw.cmd -o -f services/financial-service/pom.xml verify` with a warm cache
+and Docker. Twelve tests passed on disposable PostgreSQL 17, including T11/T12
+regression, parallel creation, retry, one-paisa imbalance refusal (T20), role checks
+and generic foreign-seal 404 (T23). The tests use a signed fixture JWT, an HTTP
+Fund double and migration-owner staging of reviewed amounts and confirmations.
+
+**Integration pending.** Current Fund access only serves Live. The proposed Setup
+snapshot, initial Admin and offline consent need agreement with Fund. The review
+writer must lock the account before changing a draft and invalidate confirmations
+on edits. It is outside this slice. Do not enable concurrent roster changes without
+the Fund permit protocol. Gateway, device and Fund go-live remain unverified.
+
+## B1-O3 · Opening entry and member confirmation · omkar/b1-o3-opening-balances
+
+Omkar · P02 frames 61–64 and 84–89. Financial provider and
+[contract examples](../contracts/financial-bootstrap-v1.json) for Mangesh's Setup client.
+Based on #18. The Financial tests now call the entry and confirmation APIs in place
+of migration-owner staging.
+
+### Contract under /api/v1/funds/{fundId}
+
+- POST /opening-balances as Setup Admin with the bootstrap batch ID, expected
+  batch version and current roster version. Send a complete replacement including
+  every effective membership exactly once. Dates run from fund start through cutoff
+  for joins. Preserve imported principal, rate in basis points and due date even
+  for an overdue loan. Return 200 and the new version with a signed difference.
+- GET /opening-balances/{id} with the member's bearer JWT to review only their
+  own figures, cutoff, versions and confirmation state. A foreign fund or batch
+  gives generic 404. No member selector is accepted for confirmation.
+- POST /opening-balances/{id}/confirm with the two reviewed versions. Each active
+  member, including the Admin, confirms their own row. No proxy or automatic
+  offline consent. A stale version or nonzero difference gives 409. A successful
+  edit clears current confirmations and preserves previous receipts and figures.
+  Every current membership must confirm again before sealing.
+- For both writes, generate one UUID Idempotency-Key per intent. After a timeout
+  the outcome is unknown. Retry the same request and key for the original receipt.
+  Reusing the key with a changed request returns 409 KEY_CONFLICT. Refresh the
+  current review after replay because a receipt can describe an older version.
+
+### Reconciliation and verification
+
+Paise use decimal strings. Net income equals received income less expenses and
+must equal signed member shares plus signed undistributed residual. Net assets
+include contributions, unused advances and net income once. Unpaid dues add no
+assets. Difference equals cash plus outstanding loan principal less net assets.
+Invalid components return 422. An imbalanced draft remains editable.
+
+| API checkpoint | Account cash | Principal | Journal delta | Residual |
+| --- | ---: | ---: | ---: | ---: |
+| Draft with difference -1 | 0 | 0 | 0 | 0 |
+| Corrected and confirmed | 0 | 0 | 0 | 0 |
+| Sealed | 400000 | 600000 | 1000000 | 0 |
+| Retried seal | 400000 | 600000 | 0 | 0 |
+| Separate residual case after seal | 400001 | 600000 | 1000001 | 1 |
+
+No new charges, reserves, settlements or payment allocations. The entry stores
+historical advances and dues as opening figures. Migration to operational loans
+and charges is outside this slice. Apply Liquibase omkar:b1-o3-01 after B1-O2.
+Use forward changesets for corrections and retain sealed history.
+
+Run `python contracts/check.py --bru` and
+`./mvnw.cmd -o -f services/financial-service/pom.xml verify` with Docker and a warm
+Maven cache. Check T12 retries, T20 imbalance and competing writes, T23 member
+privacy and cross-fund denial. Bruno uses independent synthetic snapshots.
+Financial tests use PostgreSQL 17, signed fixture JWTs and a Fund HTTP double
+with a fixed Setup roster. Real Setup access, roster permits, gateway, Android
+and activation remain pending. No lifecycle changes in this PR.
+
 ## B1-M1: Add Android Google sign-in and private profile
 
 P01 · Sign in (5:200), My Funds (5:131), Profile (5:76). B1-M1 only.
