@@ -1,0 +1,23 @@
+{
+  "name": "Sahyadri Circle",
+  "startDate": "2026-01-15",
+  "contributionPeriods": [
+    {
+      "fromMonth": "2026-01",
+      "monthlyContributionPaise": "50000"
+    },
+    {
+      "fromMonth": "2026-07",
+      "monthlyContributionPaise": "70000"
+    }
+  ],
+  "rules": {
+    "interestRateBps": 100,
+    "loanLimitPaise": "1000000",
+    "maxLoanMonths": 12,
+    "deadlineDay": 10,
+    "graceDays": 2,
+    "dailyPenaltyPaise": "5000",
+    "monthlyPenaltyCapPaise": null
+  }
+}

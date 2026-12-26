@@ -29,7 +29,7 @@ function bruno(member) {
   const vars = ["vars {", "  baseUrl: " + base, "  memberToken: " + member, "}", ""];
   writeFileSync(env, vars.join("\n"), { flag: "wx", mode: 0o600 });
   try {
-    execFileSync(process.execPath, [cli, "run", "--env-file", fileURLToPath(env)], {
+    execFileSync(process.execPath, [cli, "run", process.argv.includes("--setup") ? "CreateFund.bru" : "Profile.bru", "--env-file", fileURLToPath(env)], {
       cwd: new URL("contracts/b1-bruno/", root), stdio: "inherit", timeout: 120000,
     });
   } finally {

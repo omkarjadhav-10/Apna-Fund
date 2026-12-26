@@ -25,3 +25,15 @@ INSERT INTO memberships (id, fund_id, user_id, role, active_from) VALUES
  '00000000-0000-0000-0000-000000000002', 'MEMBER', '2026-12-01'),
 ('00000000-0000-0000-0000-000000000013', '00000000-0000-0000-0000-000000000001',
  '00000000-0000-0000-0000-000000000003', 'ADMIN', '2026-12-01');
+
+--changeset shiudkar9673:fund-003
+-- The request reserves the key before creating the fund in the same transaction.
+CREATE TABLE setup_requests (
+    actor_id uuid NOT NULL,
+    request_key uuid NOT NULL,
+    fund_id uuid NOT NULL UNIQUE REFERENCES funds(id) DEFERRABLE INITIALLY DEFERRED,
+    payload jsonb NOT NULL,
+    PRIMARY KEY (actor_id, request_key)
+);
+GRANT SELECT, INSERT ON setup_requests TO fund_runtime;
+GRANT INSERT ON funds, memberships TO fund_runtime;
