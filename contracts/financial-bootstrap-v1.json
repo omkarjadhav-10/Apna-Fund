@@ -1,0 +1,736 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "B1-O1 Financial bootstrap",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/internal/v1/funds/{fundId}/bootstrap": {
+      "post": {
+        "operationId": "BootstrapFinancial",
+        "description": "Fund service delegates the Setup Admin. Create one zero account and draft batch per fund. See B1-O1.md for period and replay rules.",
+        "security": [
+          {
+            "fundService": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fundId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000201"
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000205"
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          },
+          "201": {
+            "description": "Financial receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "fundId",
+                    "accountId",
+                    "openingBatchId",
+                    "batchVersion",
+                    "cashPaise",
+                    "outstandingPrincipalPaise"
+                  ],
+                  "properties": {
+                    "fundId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "accountId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "openingBatchId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "batchVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "cashPaise": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
+                    },
+                    "outstandingPrincipalPaise": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
+                    }
+                  }
+                },
+                "example": {
+                  "fundId": "00000000-0000-0000-0000-000000000201",
+                  "accountId": "00000000-0000-0000-0000-000000000202",
+                  "openingBatchId": "00000000-0000-0000-0000-000000000203",
+                  "batchVersion": 1,
+                  "cashPaise": "0",
+                  "outstandingPrincipalPaise": "0"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "actorId",
+                  "startDate",
+                  "rosterVersion",
+                  "contributionPeriods",
+                  "rules"
+                ],
+                "properties": {
+                  "actorId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "startDate": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "rosterVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "contributionPeriods": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "fromMonth",
+                        "monthlyContributionPaise"
+                      ],
+                      "properties": {
+                        "fromMonth": {
+                          "type": "string",
+                          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                        },
+                        "monthlyContributionPaise": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        }
+                      }
+                    }
+                  },
+                  "rules": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "interestRateBps",
+                      "loanLimitPaise",
+                      "maxLoanMonths",
+                      "deadlineDay",
+                      "graceDays",
+                      "dailyPenaltyPaise",
+                      "monthlyPenaltyCapPaise"
+                    ],
+                    "properties": {
+                      "interestRateBps": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "loanLimitPaise": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "maxLoanMonths": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "deadlineDay": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 31
+                      },
+                      "graceDays": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "dailyPenaltyPaise": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$"
+                      },
+                      "monthlyPenaltyCapPaise": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)$",
+                        "nullable": true
+                      }
+                    }
+                  }
+                }
+              },
+              "example": {
+                "actorId": "00000000-0000-0000-0000-000000000003",
+                "startDate": "2026-01-01",
+                "rosterVersion": 1,
+                "contributionPeriods": [
+                  {
+                    "fromMonth": "2026-01",
+                    "monthlyContributionPaise": "50000"
+                  },
+                  {
+                    "fromMonth": "2026-07",
+                    "monthlyContributionPaise": "70000"
+                  }
+                ],
+                "rules": {
+                  "interestRateBps": 100,
+                  "loanLimitPaise": "1000000",
+                  "maxLoanMonths": 12,
+                  "deadlineDay": 10,
+                  "graceDays": 2,
+                  "dailyPenaltyPaise": "5000",
+                  "monthlyPenaltyCapPaise": null
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/funds/{fundId}/opening-balances/{id}/seal": {
+      "post": {
+        "operationId": "SealOpening",
+        "description": "Setup Admin only. Seal the current balanced, fully confirmed batch once. Does not activate Fund.",
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fundId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000201"
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000203"
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000206"
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          },
+          "200": {
+            "description": "Financial receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "fundId",
+                    "openingBatchId",
+                    "batchVersion",
+                    "rosterVersion",
+                    "sealId",
+                    "sealedAt",
+                    "cutoff",
+                    "openingNetPaise"
+                  ],
+                  "properties": {
+                    "fundId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "openingBatchId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "batchVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "rosterVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "sealId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "sealedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "cutoff": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "openingNetPaise": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
+                    }
+                  }
+                },
+                "example": {
+                  "fundId": "00000000-0000-0000-0000-000000000201",
+                  "openingBatchId": "00000000-0000-0000-0000-000000000203",
+                  "batchVersion": 2,
+                  "rosterVersion": 1,
+                  "sealId": "00000000-0000-0000-0000-000000000204",
+                  "sealedAt": "2026-12-10T06:30:00Z",
+                  "cutoff": "2026-12-09",
+                  "openingNetPaise": "1000000"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "batchVersion",
+                  "rosterVersion"
+                ],
+                "properties": {
+                  "batchVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "rosterVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "example": {
+                "batchVersion": 2,
+                "rosterVersion": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/funds/{fundId}/opening-seals/{sealId}": {
+      "get": {
+        "operationId": "GetOpeningSeal",
+        "description": "Fund service only. Verify immutable receipt scoped to fund and seal before go-live. Missing or foreign seal returns generic 404.",
+        "security": [
+          {
+            "fundService": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fundId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000201"
+          },
+          {
+            "in": "path",
+            "name": "sealId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000204"
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          },
+          "200": {
+            "description": "Financial receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "fundId",
+                    "openingBatchId",
+                    "batchVersion",
+                    "rosterVersion",
+                    "sealId",
+                    "sealedAt",
+                    "cutoff",
+                    "openingNetPaise"
+                  ],
+                  "properties": {
+                    "fundId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "openingBatchId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "batchVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "rosterVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "sealId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "sealedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "cutoff": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "openingNetPaise": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
+                    }
+                  }
+                },
+                "example": {
+                  "fundId": "00000000-0000-0000-0000-000000000201",
+                  "openingBatchId": "00000000-0000-0000-0000-000000000203",
+                  "batchVersion": 2,
+                  "rosterVersion": 1,
+                  "sealId": "00000000-0000-0000-0000-000000000204",
+                  "sealedAt": "2026-12-10T06:30:00Z",
+                  "cutoff": "2026-12-09",
+                  "openingNetPaise": "1000000"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "fundService": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "adminBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "responses": {
+      "401": {
+        "description": "Authentication required.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "UNAUTHENTICATED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "UNAUTHENTICATED",
+              "message": "Authentication required.",
+              "traceId": "b1-demo"
+            }
+          }
+        }
+      },
+      "403": {
+        "description": "Action not permitted.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "FORBIDDEN"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "FORBIDDEN",
+              "message": "Action not permitted.",
+              "traceId": "b1-demo"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "Resource not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_FOUND"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "NOT_FOUND",
+              "message": "Resource not found.",
+              "traceId": "b1-demo"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "Key used for a different request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "KEY_CONFLICT",
+                    "ALREADY_BOOTSTRAPPED",
+                    "STALE_VERSION",
+                    "UNBALANCED",
+                    "CONFIRMATIONS_PENDING",
+                    "ALREADY_SEALED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "KEY_CONFLICT",
+              "message": "Key used for a different request.",
+              "traceId": "b1-demo"
+            }
+          }
+        }
+      },
+      "422": {
+        "description": "Invalid setup data.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "VALIDATION_FAILED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "VALIDATION_FAILED",
+              "message": "Invalid setup data.",
+              "traceId": "b1-demo"
+            }
+          }
+        }
+      },
+      "503": {
+        "description": "Dependency unavailable.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "UNAVAILABLE"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "UNAVAILABLE",
+              "message": "Dependency unavailable.",
+              "traceId": "b1-demo"
+            }
+          }
+        }
+      }
+    }
+  }
+}
