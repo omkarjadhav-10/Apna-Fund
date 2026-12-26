@@ -30,3 +30,17 @@ Register dev.apna.fund and the Android signing certificate SHA-1 with a personal
 Select Continue with Google, choose an account, expand My profile on My Funds, then sign out. Cancelling returns to sign-in. A profile is visible only to its owner. Omit the overrides to use synthetic accounts on a debug build. Keep the app and Identity in the same mode.
 
 For a local fixture smoke test, run the gateway and Identity with the updated jars. From the repository root set NODE_EXTRA_CA_CERTS to the absolute path of .local/gateway.pem and run `node infrastructure/b1.mjs`. Use a private Bruno environment with baseUrl ending in /api/v1 and a fresh memberToken for contracts/b1-bruno.
+
+## B1-M2 · Create fund
+
+From My Funds, choose Create fund. Enter the real start date, initial monthly contribution, any historical changes and the loan and penalty rules. Review the figures, save, and return to My Funds. Select the Setup entry to inspect the saved rules. The local Fund clock uses 2026-12-10 IST. For the sample, start on 2026-01-15 at ₹500 and change to ₹700 in 2026-07. The creator administers Setup. No opening balance, charge or payment is posted.
+
+Run these checks from the repository root with the upgraded local services and the existing local Bruno CLI. The fixture creates one Setup fund under the synthetic Member account. Repeat runs reuse its request key.
+
+```powershell
+$env:NODE_EXTRA_CA_CERTS = (Resolve-Path .local/gateway.pem).Path
+node infrastructure/check-setup.mjs
+node infrastructure/b1.mjs --bru --setup
+```
+
+If saving times out, retry in the review screen to preserve the key. If the app closes, check My Funds before entering the details again. The key is held in memory for the current form.

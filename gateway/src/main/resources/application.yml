@@ -37,7 +37,7 @@ spring:
                 response-timeout: 15000
               uri: ${FUND_URL:https://localhost:8082}
               predicates:
-                - Method=GET
+                - Method=GET,POST
                 - Path=/api/v1/funds
             - id: financial-read
               metadata:

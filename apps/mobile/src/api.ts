@@ -1,3 +1,4 @@
+import type { Setup } from "./features/funds/setup";
 import * as SecureStore from "expo-secure-store";
 import { createSession } from "./features/auth/session";
 
@@ -35,9 +36,9 @@ async function exchange(action: "google" | "refresh" | "logout", token: string) 
   return result.status === 204 ? null : result.json();
 }
 
-export type Fund = { id: string; name: string; role: "MEMBER" | "ADMIN" | "VICE_ADMIN" };
+export type Fund = { id: string; name: string; setup?: Setup; role: "MEMBER" | "ADMIN" | "VICE_ADMIN" };
 export async function getFunds(token: string): Promise<{ items: Fund[] }> {
-  const result = await request("/funds", { headers: { Authorization: "Bearer " + token } });
+  const result = await request("/funds?includeSetup=true", { headers: { Authorization: "Bearer " + token } });
   return result.json();
 }
 
@@ -45,5 +46,14 @@ export type Profile = { id: string; name: string; email: string };
 
 export async function getProfile(token: string): Promise<Profile> {
   const result = await request("/me", { headers: { Authorization: "Bearer " + token } });
+  return result.json();
+}
+
+export async function createFund(token: string, setup: Setup, key: string): Promise<Fund> {
+  const result = await request("/funds", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": key },
+    body: JSON.stringify(setup),
+  });
   return result.json();
 }

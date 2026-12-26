@@ -306,3 +306,15 @@ warm cache, then `python contracts/check.py --bru`. PostgreSQL 17 and Financial
 HTTP are real in the service tests. Fund Setup and Live are HTTP fixtures. Bruno
 uses loopback doubles. Real Fund activation, roster permits, gateway and Android
 remain outside this provider check.
+
+## B1-M2: Create a fund in Setup with historical contribution rules
+
+P02 Create fund (7:278), Manage fund (5:230) and P01 My Funds (5:131). T12 retry and isolation pattern, T19 connectivity and fund switching.
+
+- Create, review and reopen a Setup fund. Preserve the real start date, contribution periods and seven initial rule fields in the authenticated creation request. Display rupees and percentages, submit integer paise strings and basis points.
+- POST /api/v1/funds atomically reserves the actor-scoped request key and creates the Setup fund and its Admin membership. GET /api/v1/funds?includeSetup=true includes owned drafts. The default Live list and internal Live access remain unchanged.
+- Financial retains ownership of balances and effective rules. No bootstrap, payments or activation in this task.
+
+Maven verify (9 tests), TypeScript, 11 Node tests, 13 Jest tests across the standard and targeted runs, Android bundle export, Bruno and local HTTPS checks passed. On upgraded PostgreSQL, two concurrent saves returned the same ID. A changed payload returned 409, invalid history returned 422, and neither the outsider nor the Live list exposed the draft. One synthetic Setup fund was created. See apps/mobile/README.md and contracts/setup-v1.md to repeat.
+
+The app tests simulate native connectivity and transport. Device walkthrough, fresh database installation and the opt-in M7 payment demo were not run. Retry keys last for the current form. Check My Funds after an app restart.

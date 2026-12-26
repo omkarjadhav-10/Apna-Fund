@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 class FundController {
-    record Summary(UUID id, String name, String role) {}
+    private final FundSetup setup;
     record Access(UUID membershipId, String role, String status, String fundStatus,
                   long rosterVersion, List<UUID> effectiveRoster) {}
     record ErrorBody(String code, String message, UUID traceId) {}
@@ -30,9 +30,10 @@ class FundController {
     private final JwtDecoder decoder;
     private final byte[] serviceBearer;
 
-    FundController(JdbcClient db, Clock clock, JwtDecoder decoder,
+    FundController(JdbcClient db, Clock clock, JwtDecoder decoder, FundSetup setup,
                    @Value("${FUND_SERVICE_TOKEN}") String token) {
         if (token.isBlank()) throw new IllegalArgumentException("Missing Financial service credential");
+        this.setup = setup;
         this.db = db;
         this.clock = clock;
         this.decoder = decoder;
@@ -47,16 +48,32 @@ class FundController {
     }
 
     @GetMapping("/api/v1/funds")
-    Map<String, List<Summary>> list(@RequestHeader(value = "Authorization", defaultValue = "") String auth) {
+    Map<String, List<FundSetup.Summary>> list(
+            @RequestHeader(value = "Authorization", defaultValue = "") String auth,
+            @RequestParam(defaultValue = "false") boolean includeSetup) {
         if (!auth.startsWith("Bearer ")) throw new Denied();
-        var funds = db.sql("""
-                SELECT f.id, f.name, m.role FROM funds f JOIN memberships m ON m.fund_id = f.id
-                WHERE m.user_id = :actor AND f.status = 'LIVE'
-                  AND m.active_from <= :today AND (m.ended_on IS NULL OR m.ended_on > :today)
-                ORDER BY f.name, f.id
-                """).param("actor", actor(auth.substring(7))).param("today", LocalDate.now(clock))
-                .query(Summary.class).list();
-        return Map.of("items", funds);
+        return Map.of("items", setup.list(actor(auth.substring(7)), includeSetup));
+    }
+
+    @PostMapping("/api/v1/funds")
+    @ResponseStatus(HttpStatus.CREATED)
+    FundSetup.Summary create(@RequestHeader(value = "Authorization", defaultValue = "") String auth,
+                             @RequestHeader("Idempotency-Key") UUID key,
+                             @RequestBody com.fasterxml.jackson.databind.JsonNode body) {
+        if (!auth.startsWith("Bearer ")) throw new Denied();
+        return setup.create(actor(auth.substring(7)), key, body);
+    }
+
+    @ExceptionHandler(SetupInput.Invalid.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    ErrorBody invalidSetup() {
+        return new ErrorBody("INVALID_SETUP", "Check the fund details and rules.", UUID.randomUUID());
+    }
+
+    @ExceptionHandler(FundSetup.Conflict.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    ErrorBody conflict() {
+        return new ErrorBody("KEY_CONFLICT", "Setup request already used.", UUID.randomUUID());
     }
 
     @GetMapping("/internal/v1/funds/{fundId}/access")

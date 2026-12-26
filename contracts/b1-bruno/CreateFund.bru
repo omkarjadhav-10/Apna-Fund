@@ -1,0 +1,53 @@
+meta {
+  name: Create setup fund
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/funds
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{memberToken}}
+}
+
+headers {
+  Idempotency-Key: 00000000-0000-0000-0000-000000000602
+}
+
+body:json {
+  {
+    "name": "Sahyadri Circle",
+    "startDate": "2026-01-15",
+    "contributionPeriods": [
+      {
+        "fromMonth": "2026-01",
+        "monthlyContributionPaise": "50000"
+      },
+      {
+        "fromMonth": "2026-07",
+        "monthlyContributionPaise": "70000"
+      }
+    ],
+    "rules": {
+      "interestRateBps": 100,
+      "loanLimitPaise": "1000000",
+      "maxLoanMonths": 12,
+      "deadlineDay": 10,
+      "graceDays": 2,
+      "dailyPenaltyPaise": "5000",
+      "monthlyPenaltyCapPaise": null
+    }
+  }
+}
+
+tests {
+  test("Setup only", () => {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().role).to.equal("ADMIN");
+    expect(res.getBody().setup.startDate).to.equal("2026-01-15");
+  });
+}

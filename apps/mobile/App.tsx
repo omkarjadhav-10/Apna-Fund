@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
 import { BackHandler } from "react-native";
+import { SetupScreen } from "./src/features/funds/SetupScreen";
+import { labels, type Setup } from "./src/features/funds/setup";
 import { FundHome } from "./src/features/home/FundHome";
 import { createFundClient } from "./src/features/funds/client";
 import { googleClientId, googleToken } from "./src/features/auth/google";
@@ -15,6 +17,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
   const [token, setToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [showProfile, setShowProfile] = useState(false);
+  const [draft, setDraft] = useState<"new" | Setup | null>(null);
   const [funds, setFunds] = useState<Fund[]>([]);
   const [selection, setSelection] = useState<{
     fund: Fund; client: ReturnType<typeof createFundClient>;
@@ -57,6 +60,10 @@ export function AppShell({ auth }: { auth: typeof session }) {
 
   function select(fund: Fund) {
     if (!token) return;
+    if (fund.setup) {
+      setDraft(fund.setup);
+      return;
+    }
     const client = createFundClient(fund.id, async (path, options) => {
       const response = await request(path, {
         ...options, headers: { ...options.headers, Authorization: "Bearer " + token },
@@ -134,11 +141,17 @@ export function AppShell({ auth }: { auth: typeof session }) {
               <Text style={s.text}>{profile.email}</Text>
             </View>}
           </>}
+          {!error && <Button label={labels.create} onPress={() => setDraft("new")} />}
+          {draft && <SetupScreen token={token} existing={draft === "new" ? undefined : draft}
+            close={refresh => {
+              setDraft(null);
+              if (refresh) void open(async () => token);
+            }} />}
           {!error && funds.length === 0 && <Text style={s.text}>{en.empty}</Text>}
           {!error && funds.map(fund => (
             <Pressable accessibilityRole="button" key={fund.id} style={s.row} onPress={() => select(fund)}>
               <Text style={s.name}>{fund.name}</Text>
-              <Text style={s.text}>{en.roles[fund.role]}</Text>
+              <Text style={s.text}>{en.roles[fund.role]}{fund.setup ? " · " + labels.setup : ""}</Text>
             </Pressable>
           ))}
           <Button label={en.signOut} onPress={signOut} secondary />
