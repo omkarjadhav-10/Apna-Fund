@@ -16,3 +16,7 @@ CREATE TABLE sessions (
 
 GRANT SELECT, INSERT, UPDATE (email) ON users TO identity_runtime;
 GRANT SELECT, INSERT, UPDATE (revoked_at) ON sessions TO identity_runtime;
+
+--changeset shiudkar9673:identity-002
+ALTER TABLE users ADD COLUMN display_name text NOT NULL DEFAULT '';
+GRANT UPDATE (display_name) ON users TO identity_runtime;

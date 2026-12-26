@@ -40,3 +40,10 @@ export async function getFunds(token: string): Promise<{ items: Fund[] }> {
   const result = await request("/funds", { headers: { Authorization: "Bearer " + token } });
   return result.json();
 }
+
+export type Profile = { id: string; name: string; email: string };
+
+export async function getProfile(token: string): Promise<Profile> {
+  const result = await request("/me", { headers: { Authorization: "Bearer " + token } });
+  return result.json();
+}
