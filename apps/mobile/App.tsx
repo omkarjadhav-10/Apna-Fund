@@ -1,11 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
-import { Fund, getFunds, session } from "./src/api";
+import { BackHandler } from "react-native";
+import { FundHome } from "./src/features/funds/FundHome";
+import { createFundClient } from "./src/features/funds/client";
+import { Fund, getFunds, request, session } from "./src/api";
 import { en } from "./src/en";
 
 export default function App() {
   const [token, setToken] = useState<string | null>(null);
   const [funds, setFunds] = useState<Fund[]>([]);
+  const [selection, setSelection] = useState<{
+    fund: Fund; client: ReturnType<typeof createFundClient>;
+  } | null>(null);
   const retry = useRef(session.restore);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -36,7 +42,36 @@ export default function App() {
 
   useEffect(() => { void open(session.restore); }, []);
 
+  function select(fund: Fund) {
+    if (!token) return;
+    const client = createFundClient(fund.id, async (path, options) => {
+      const response = await request(path, {
+        ...options, headers: { ...options.headers, Authorization: "Bearer " + token },
+      });
+      return response.json();
+    });
+    setSelection({ fund, client });
+  }
+
+  function switchFund() {
+    selection?.client.close();
+    setSelection(null);
+    setFunds([]);
+    if (token) void open(async () => token);
+  }
+
+  useEffect(() => {
+    if (!selection) return;
+    const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      switchFund();
+      return true;
+    });
+    return () => listener.remove();
+  }, [selection]);
+
   async function signOut() {
+    selection?.client.close();
+    setSelection(null);
     retry.current = session.restore;
     setToken(null);
     setFunds([]);
@@ -49,6 +84,20 @@ export default function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (selection) {
+    const { fund, client } = selection;
+    return (
+      <ScrollView key={fund.id} style={s.page} contentContainerStyle={s.content}>
+        <StatusBar barStyle="dark-content" />
+        <Text style={s.brand}>{en.home}</Text>
+        <Text accessibilityRole="header" style={s.heading}>{fund.name}</Text>
+        <FundHome fundId={fund.id} client={client} role={fund.role} />
+        <Button label={en.switchFund} onPress={switchFund} />
+        <Button label={en.signOut} onPress={signOut} secondary />
+      </ScrollView>
+    );
   }
 
   return (
@@ -64,10 +113,10 @@ export default function App() {
         {token ? <>
           {!error && funds.length === 0 && <Text style={s.text}>{en.empty}</Text>}
           {!error && funds.map(fund => (
-            <View key={fund.id} style={s.row}>
+            <Pressable accessibilityRole="button" key={fund.id} style={s.row} onPress={() => select(fund)}>
               <Text style={s.name}>{fund.name}</Text>
               <Text style={s.text}>{en.roles[fund.role]}</Text>
-            </View>
+            </Pressable>
           ))}
           <Button label={en.signOut} onPress={signOut} secondary />
         </> : __DEV__ ? <>

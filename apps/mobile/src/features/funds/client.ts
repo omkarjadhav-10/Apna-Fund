@@ -1,0 +1,54 @@
+import type { Fund } from "../../api";
+
+export type Dashboard = { cashPaise: string; totalPaise: string; duesPaise: string };
+export type Submission = {
+  purpose: "DUES"; method: "UPI"; amountPaise: string; upiRef: string; paidOn: string;
+};
+export type Payment = {
+  id: string; amountPaise: string; upiRef?: string; paidOn?: string; payerName?: string;
+  status: "SUBMITTED" | "CONFIRMED" | "REJECTED" | "DISPUTED" | "REVERSED";
+};
+export type Entry = { id: string; entryType: string; amountPaise: string };
+
+type Transport = (path: string, options: RequestInit) => Promise<unknown>;
+export type FundClient = Omit<ReturnType<typeof createFundClient>, "close">;
+export type FundScreenProps = { fundId: string; role: Fund["role"]; client: FundClient };
+
+export function createFundClient(fundId: string, send: Transport) {
+  const root = "/funds/" + encodeURIComponent(fundId);
+  let active = true;
+  function checkActive() {
+    if (!active) throw new Error("inactive fund");
+  }
+
+  async function call<T>(path: string, options: RequestInit = {}): Promise<T> {
+    checkActive();
+    const data = await send(root + path, options);
+    checkActive();
+    return data as T;
+  }
+
+  return {
+    close() { active = false; },
+    dashboard: () => call<Dashboard>("/dashboard"),
+    payments: () => call<{ items: Payment[] }>("/payments"),
+    ledger: () => call<{ items: Entry[] }>("/ledger"),
+    submit: (body: Submission, key: string) => call<Payment>("/payments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      body: JSON.stringify(body),
+    }),
+    confirm: (paymentId: string, key: string) =>
+      call<Payment>("/payments/" + encodeURIComponent(paymentId) + "/confirm", {
+        method: "POST", headers: { "Idempotency-Key": key },
+      }),
+  };
+}
+
+export function rupees(paise: string) {
+  if (!/^\d+$/.test(paise)) throw new Error("Invalid paise");
+  const digits = paise.padStart(3, "0");
+  const fraction = digits.slice(-2);
+  return "₹" + BigInt(digits.slice(0, -2)).toLocaleString("en-IN")
+    + (fraction === "00" ? "" : "." + fraction);
+}
