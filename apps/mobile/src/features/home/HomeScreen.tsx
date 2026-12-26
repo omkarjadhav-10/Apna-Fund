@@ -7,14 +7,20 @@ import { type ScreenProps } from "../payments/session";
 import { Button, Page, Row, s, useRead } from "../payments/ui";
 import { engraving } from "./engraving";
 
-type Props = ScreenProps & { reviewer?: boolean; fundName?: string; onPay: () => void; onReview: () => void };
+type Props = ScreenProps & {
+  reviewer?: boolean;
+  onLedger?: () => void;
+  fundName?: string;
+  onPay: () => void;
+  onReview: () => void;
+};
 
 export function HomeScreen(props: Props) {
   if (props.session.fundId !== props.fundId) return <Page title={en.denied}>{null}</Page>;
   return <Home key={props.session.instance} {...props} />;
 }
 
-function Home({ reviewer, fundName, onPay, onReview, session, online }: Props) {
+function Home({ onLedger, reviewer, fundName, onPay, onReview, session, online }: Props) {
   const { data, indicator, ready } = useRead(session.dashboard, online);
   const pending = session.pending();
   const total = BigInt(data?.totalPaise ?? 0);
@@ -90,6 +96,7 @@ function Home({ reviewer, fundName, onPay, onReview, session, online }: Props) {
           ) : (
             <Text style={[s.link, { marginTop: 16 }]}>{en.clear}</Text>
           )}
+          {onLedger && <Button secondary title={en.viewLedger} onPress={onLedger} />}
           {(reviewer || session.hasReceipts()) && (
             <Button title={reviewer ? en.pending : en.see} secondary onPress={onReview} />
           )}

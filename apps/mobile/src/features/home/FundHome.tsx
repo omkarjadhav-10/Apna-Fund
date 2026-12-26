@@ -4,6 +4,7 @@ import { randomUUID } from "expo-crypto";
 import { useNetworkState } from "expo-network";
 import { canOpenReview, reviewQueue, type FundScreenProps } from "../funds/client";
 import { en } from "../../en";
+import { LedgerScreen } from "../ledger/LedgerScreen";
 import { HomeScreen } from "./HomeScreen";
 import { PayScreen } from "../payments/PayScreen";
 import { ReviewScreen } from "../payments/ReviewScreen";
@@ -18,7 +19,7 @@ export function FundHome({ fundId, client, role }: FundScreenProps) {
     () => (reviewer ? () => reviewQueue({ role, client }) : session.myPending),
     [client, role, session, reviewer],
   );
-  const [page, setPage] = useState<"home" | "pay" | "review">("home");
+  const [page, setPage] = useState<"home" | "pay" | "review" | "ledger">("home");
   const network = useNetworkState();
   const online = network.isConnected === true && network.isInternetReachable !== false;
   const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -27,6 +28,7 @@ export function FundHome({ fundId, client, role }: FundScreenProps) {
     session,
     today,
     online,
+    onLedger: () => setPage("ledger"),
     onReview: () => setPage("review"),
     onBack: () => setPage("home"),
   };
@@ -39,7 +41,9 @@ export function FundHome({ fundId, client, role }: FundScreenProps) {
       ) : (
         <Modal visible animationType="slide" onRequestClose={props.onBack}>
           <View style={s.page}>
-            {page === "pay" ? (
+            {page === "ledger" ? (
+              <LedgerScreen {...props} />
+            ) : page === "pay" ? (
               <PayScreen {...props} />
             ) : (
               <ReviewScreen {...props} reviewer={reviewer} loadQueue={loadQueue} />
