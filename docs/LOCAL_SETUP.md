@@ -79,7 +79,7 @@ Use GET /api/v1/funds with a user bearer through the gateway. The internal GET /
 
 ## M7 · Two-session contribution demo
 
-Use only local synthetic data. The app and Bruno share one gateway. The reviewer fallback below runs two independent signed-in clients from Node and uses the checked-in Bruno requests for the review decision. The two-Android handoff still needs O5 and O6.
+Use only local synthetic data. The Android app, automated app walkthrough and Bruno checks use the same local gateway.
 
 ### Prepare a clean run
 
@@ -102,21 +102,49 @@ Override POSTGRES_PORT in .env after setup if 5432 is occupied. Keep the same pr
 
 ### Member and reviewer
 
-1. On the first Android development client, select Member and Demo Fund. Verify ₹700 due and ₹0 cash. On the second client use Admin, open Demo Fund and select Pending payments. Use the M4 installation steps for each emulator and target its own serial with adb -s. Keep the signed-in accounts separate.
-2. From the repository root, run `node --experimental-strip-types apps/mobile/scripts/check-review.mjs --pending`. The member submits the O1 synthetic reference for 10 December 2026. Refresh the Admin list. Expect one submitted ₹700 payment and no journal movement. This command also checks the member receives 403 for self-confirmation.
-3. Run `node --experimental-strip-types apps/mobile/scripts/check-review.mjs --demo`. This can also run directly on a clean seed. It signs in both accounts, reuses the O1 submit key, checks changed-input conflict, and runs Bruno Submit, Review, Confirm and Ledger. The temporary Bruno environment is removed on completion. The Admin repeats the decision under the same key. A foreign fund must return 404.
-4. Return to My Funds and reopen Demo Fund on each device. Both should show ₹700 cash, ₹700 total and ₹0 due. Verify the exact same single contribution through both client reads. Sign out on each device.
-5. Restart the Java processes without resetting PostgreSQL. After all four are ready, use fresh sessions for the read-only ledger check.
+Choose one path per clean database. Each creates the same synthetic contribution. Never submit a real payment.
+
+**Android walkthrough**
+
+1. Rebuild both development clients using [the mobile setup](../apps/mobile/README.md) for the new native dependencies. Target each emulator with its own adb serial. Select Member on one and Admin on the other. Open Demo Fund on both.
+2. Check that Member has ₹700 due and ₹0 cash. Open Pending review as Admin and check that the queue is empty.
+3. As Member, select Pay ₹700, then Enter payment details. Use reference `261210000123` and date `2026-12-10`. Submit for review. In View payments, open Submitted. The member has no Confirm payment button.
+4. As Admin, refresh Pending review. Open Submitted, check ₹700, the date and the reference, then choose Confirm payment and Done.
+5. On both clients, return to Home, choose Switch fund and reopen Demo Fund. Check ₹700 cash, ₹700 total and zero dues. Open View ledger for a single ₹700 contribution. Return to Home and sign out.
+
+**Automated app walkthrough**
+
+From the repository root, use a fresh seed and a ready stack. This opt-in Jest test renders two app shells with separate in-memory token stores. It replaces native connectivity, key generation and emulator networking while keeping certificate checks, authentication and all four local services live.
+
+```powershell
+$env:NODE_EXTRA_CA_CERTS = (Resolve-Path .local/gateway.pem).Path
+Push-Location apps/mobile
+try {
+    $env:APNA_LOCAL_DEMO = '1'
+    .\node_modules\.bin\jest.cmd --preset jest-expo --runInBand --runTestsByPath test/local-demo.test.jsx
+} finally {
+    Remove-Item Env:APNA_LOCAL_DEMO -ErrorAction SilentlyContinue
+    Pop-Location
+}
+```
+
+**API checks with Bruno**
+
+For a separate contract run, use `node --experimental-strip-types apps/mobile/scripts/check-review.mjs --pending`. Verify 403 for self-confirmation, 409 for changed input and no cash movement. Then run `node --experimental-strip-types apps/mobile/scripts/check-review.mjs --demo` to replay the O1 keys, confirm independently and check fund isolation.
+
+**Persistence check**
+
+After any completed walkthrough restart the Java services without resetting PostgreSQL. Wait for all four to finish startup before running the read-only check.
 
 ```powershell
 docker compose -f compose.yaml -f services/financial-service/compose.local.yaml restart identity-service fund-service financial-service gateway
 node --experimental-strip-types apps/mobile/scripts/check-review.mjs --verify
 ```
 
-If a response is lost, check the ledger before retrying. After confirmation use --verify. If still pending, rerun --demo with the original fixture. A new demo uses a separate Compose project and clean volume. Preserve the original volume.
+If a response is lost, check the queue and ledger. Retry using the original client and key. The Android walkthrough generates its own keys, so switching to Bruno could create a different intent.
 
 ### Evidence and boundaries
 
 On branch feat/M7-two-session-demo based on 0e916a7, the M6 pending submission was replayed using fresh synthetic sessions. The initial member balance was ₹700 due, ₹0 cash. T11 passed with a 409 for changed input, 403 for self-confirmation, and no pending cash. All four Bruno requests passed. T12 returned the original payment on confirmation replay and 404 for a foreign fund. Both clients observed ₹700 cash and total, zero dues, and one contribution. After all four Java services restarted, the initial probes returned 503 and timed out. The Fund access check and separate dashboard calls succeeded, then --verify returned the same single entry 2267e40a-28a1-4eaf-8ae3-d22aa5fe28e9 on both accounts. For a cold stack check python -B infrastructure/check_fund.py and retry --verify after readiness. Do not resubmit the payment. No real money moved.
 
-The verified client path uses the mobile TypeScript client, the local Google fixture, HTTPS Gateway, Identity, Fund, Financial and PostgreSQL 17. Android 34 sign-in and sign-out were verified in M4. The development machine showed intermittent Android system ANR dialogs. The two-device steps above are a manual test plan. O5/O6 screen integration, live Google and simultaneous Android sessions are unverified.
+The verified client path uses the mobile TypeScript client, the local Google fixture, HTTPS Gateway, Identity, Fund, Financial and PostgreSQL 17. Android 34 sign-in and sign-out were verified in M4. The development machine showed intermittent Android system ANR dialogs. The two-device steps above are a manual test plan. After O7, two React Native test sessions passed the integrated O5/O6 walkthrough on a fresh local database. Simultaneous Android devices and live Google sign-in remain unverified.

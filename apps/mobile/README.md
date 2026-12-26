@@ -1,13 +1,14 @@
 # Apna Fund Android development build
 
-Use JDK 21, Node 22 and the Android SDK. Follow the root local setup through M3 first, including .local/gateway.pem. The debug config plugin copies only that public certificate into Android resources. Rerun prebuild and rebuild when it changes.
+Use JDK 21, Node 22 and the Android SDK. Follow the root local setup through M3 first, including .local/gateway.pem. The debug config plugin copies only that public certificate into Android resources. Rerun prebuild and rebuild when it changes or when native dependencies change. Builds from M4 need a rebuild for Expo Crypto, Expo Network and React Native SVG. See the [two-session demo](../../docs/LOCAL_SETUP.md#member-and-reviewer) for the opt-in local integration test.
 
 From apps/mobile run the following in PowerShell with an Android emulator running.
 
 ```powershell
 npm.cmd ci
 npm.cmd run typecheck
-node --experimental-strip-types --test test/*.mjs
+node --experimental-strip-types --test test/*.mjs src/features/payments/*.test.mjs
+.\node_modules\.bin\jest.cmd --preset jest-expo --runInBand
 npx.cmd expo prebuild --platform android --no-install
 adb reverse tcp:8081 tcp:8081
 npx.cmd expo run:android --no-bundler
