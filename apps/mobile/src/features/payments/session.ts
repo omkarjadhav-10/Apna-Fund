@@ -97,6 +97,60 @@ export function createSession(fundId: string, client: FundClient, newKey: () => 
     return inFlight;
   }
 
+  // A decision belongs to one payment on this authenticated fund client.
+  const decisions = new Map<string, { key: string; flight?: Promise<Payment> }>();
+
+  function confirm(item: Payment): Promise<Payment> {
+    if (submitted.has(item.id) || item.status !== "SUBMITTED") return Promise.reject(new Error("403"));
+    const previous = decisions.get(item.id);
+    if (previous?.flight) return previous.flight;
+    const decision = previous ?? { key: newKey() };
+    decisions.set(item.id, decision);
+    async function send() {
+      if (previous) {
+        const current = (await payments()).find((p) => p.id === item.id);
+        if (!current) throw new Error("404");
+        if (current.amountPaise !== item.amountPaise) throw new Error("409");
+        // A lost reply may have committed. Never post a second decision for a settled item.
+        if (current.status === "CONFIRMED") return current;
+        if (current.status !== "SUBMITTED") throw new Error("409");
+      }
+      const result = payment(await client.confirm(item.id, decision.key));
+      if (result.id !== item.id || result.status !== "CONFIRMED" || result.amountPaise !== item.amountPaise)
+        throw new Error("UNEXPECTED_CONFIRMATION");
+      return result;
+    }
+    decision.flight = send()
+      .then((result) => {
+        decisions.delete(item.id);
+        return result;
+      })
+      .finally(() => {
+        decision.flight = undefined;
+      });
+    return decision.flight;
+  }
+
+  async function ledger() {
+    const [balances, result] = await Promise.all([dashboard(), client.ledger()]);
+    const ids = new Set<string>();
+    const entries = result.items.map((row) => {
+      const entry = row as typeof row & { effectiveDate?: string };
+      if (
+        !entry.id ||
+        ids.has(entry.id) ||
+        typeof entry.amountPaise !== "string" ||
+        !/^\d+$/.test(entry.amountPaise) ||
+        !entry.entryType ||
+        (entry.effectiveDate !== undefined && !validDay(entry.effectiveDate, "9999-12-31"))
+      )
+        throw new Error("INVALID_LEDGER");
+      ids.add(entry.id);
+      return entry;
+    });
+    return { cashPaise: balances.cashPaise, entries: entries.reverse() };
+  }
+
   async function myPending() {
     return (await payments()).filter((p) => submitted.has(p.id) && p.status === "SUBMITTED");
   }
@@ -107,6 +161,10 @@ export function createSession(fundId: string, client: FundClient, newKey: () => 
     dashboard,
     payments,
     myPending,
+    confirm,
+    ledger,
+    isOwn: (id: string) => submitted.has(id),
+    hasDecision: (id: string) => decisions.has(id),
     submit,
     hasReceipts: () => submitted.size > 0,
     pending: () => intent?.draft,

@@ -93,3 +93,19 @@ Omkar owns home and payments. Mangesh reviews the selected-fund integration. App
 - Start on a fresh O1 fixture. Choose Member, Demo Fund, Pay ₹700, Enter payment details. Use synthetic reference 261210000123 and payment date 2026-12-10. POST /funds/{fundId}/payments records one pending item. No money moves. Select Admin in a separate session and open Pending review. Ordinary members see only receipts submitted in the selected session. The server controls reference masking.
 - T11 on disposable local M2/M3/O4 via HTTPS used a Node transport and the mobile client. Dropping the successful response and retrying reused the original key. One payment remained, dues 70000 paise, zero cash and no journal change. Outsider returned 404. T19 component tests cover offline and fund change. Draft and key remain in memory across Pay remounts for the selected client. They are discarded on switch, logout or process exit. A 422 permits editing. An unknown result freezes the body and refreshes before replay.
 - No Android emulator, live Google or UPI handoff was used. Layout follows the supplied frames with device fonts and a synthetic UPI step. O6 owns confirmation and ledger integration.
+
+## O6 · Confirmation and ledger · feat/O6-confirm-ledger-ui
+
+Omkar owns the screens. Mangesh reviews the selected-fund integration. P04 Home 3:15 opens P06 [Ledger 4:431](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-431). P05 [Verify payment 5:328](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-328) leads to P06 [Confirmed 7:718](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=7-718). No migration or contract changes.
+
+- Admin or Vice Admin opens Pending review and checks the reference. Financial enforces independent approval on POST /funds/{fundId}/payments/{paymentId}/confirm. Concurrent taps share a request. After an uncertain outcome the client checks GET payments before replaying a pending decision with its original key. Keys live in the selected authenticated fund session only. Refresh reads GET dashboard and ledger.
+- T11 and T12 used two React Native test-renderer sessions over local HTTPS with synthetic identities and O1 data. Submit ₹700 as Member, open the empty ledger, confirm as Admin, open View ledger and refresh Member. Member self-confirmation returned 403. Both sessions saw one contribution with the same ID and zero outstanding dues. PostgreSQL showed one payment, one allocation and version 1 after identical replay.
+- In apps/mobile run `npm.cmd run typecheck`, `node --experimental-strip-types --test test/*.mjs src/features/payments/*.test.mjs`, `npx.cmd jest --preset jest-expo --runInBand --runTestsByPath src/features/ledger/ledger.test.tsx src/features/payments/screens.test.tsx` and `npx.cmd expo export --platform android`. TypeScript, 11 Node tests, 9 screen tests including T19 offline coverage and Android export passed. The separate HTTPS smoke harness used Node transport and mocked connectivity. No device, live Google or UPI transfer. O7 covers race and Bruno evidence.
+
+Amounts in paise from the O1 contribution scenario. Unaffected balances remain at fixture values.
+
+| State | Cash | Principal | Dues | Reserves | Advance | Gross settlement | Residual | Journal entries |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pending | 0 | 0 | 70000 | 0 | 0 | 0 | 0 | 0 |
+| Confirmed | 70000 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Replay | 70000 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
