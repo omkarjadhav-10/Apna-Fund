@@ -23,5 +23,6 @@ tests {
     expect(res.getStatus()).to.equal(200);
     expect(res.getBody().status).to.equal("CONFIRMED");
     expect(res.getBody().amountPaise).to.equal("70000");
+    expect(res.getBody().id).to.equal(bru.getVar("paymentId"));
   });
 }

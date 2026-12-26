@@ -1,0 +1,29 @@
+meta {
+  name: Active
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{fundUrl}}/funds/{{fundId}}/access?actorId={{memberId}}&on={{paidOn}}
+  body: none
+  auth: bearer
+}
+
+params:query {
+  actorId: {{memberId}}
+  on: {{paidOn}}
+}
+
+auth:bearer {
+  token: {{serviceToken}}
+}
+
+tests {
+  test("Active returns 200", function () {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body).to.include({role: "MEMBER", status: "ACTIVE", fundStatus: "LIVE"});
+    expect(body.effectiveRoster).to.include(body.membershipId);
+  });
+}

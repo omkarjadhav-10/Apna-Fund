@@ -17,5 +17,9 @@ auth:bearer {
 tests {
   test("Dashboard returns 200", function () {
     expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.cashPaise).to.match(/^[0-9]+$/);
+    expect(body.duesPaise).to.match(/^[0-9]+$/);
+    expect(body.totalPaise).to.equal(body.cashPaise);
   });
 }

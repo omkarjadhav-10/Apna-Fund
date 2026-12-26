@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Apna Fund local contribution",
-    "version": "1.0.0"
+    "version": "1.0.1"
   },
   "servers": [
     {
@@ -19,6 +19,101 @@
       "bearer": {
         "type": "http",
         "scheme": "bearer"
+      }
+    },
+    "responses": {
+      "NotFound": {
+        "description": "Inaccessible resource",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "NOT_FOUND",
+              "message": "Resource not found.",
+              "traceId": "demo-not_found"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "Access check unavailable",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "UNAVAILABLE",
+              "message": "Retry later.",
+              "traceId": "demo-unavailable"
+            }
+          }
+        }
+      },
+      "KeyConflict": {
+        "description": "Conflicting retry",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "KEY_CONFLICT",
+              "message": "Key already used with different input.",
+              "traceId": "demo-key_conflict"
+            }
+          }
+        }
       }
     }
   },
@@ -137,6 +232,15 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "00000000-0000-0000-0000-000000000001",
+                      "name": "Demo Fund",
+                      "role": "MEMBER"
+                    }
+                  ]
                 }
               }
             }
@@ -210,6 +314,22 @@
                       "pattern": "^[0-9]+$"
                     }
                   }
+                },
+                "examples": {
+                  "initial": {
+                    "value": {
+                      "cashPaise": "0",
+                      "duesPaise": "70000",
+                      "totalPaise": "0"
+                    }
+                  },
+                  "confirmed": {
+                    "value": {
+                      "cashPaise": "70000",
+                      "duesPaise": "0",
+                      "totalPaise": "70000"
+                    }
+                  }
                 }
               }
             }
@@ -239,8 +359,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "description": "Active member. Dues are personal."
       }
     },
     "/funds/{fundId}/payments": {
@@ -304,6 +431,13 @@
                     "format": "date"
                   }
                 }
+              },
+              "example": {
+                "amountPaise": "70000",
+                "method": "UPI",
+                "purpose": "DUES",
+                "upiRef": "261210000123",
+                "paidOn": "2026-12-10"
               }
             }
           }
@@ -340,6 +474,11 @@
                       "pattern": "^[0-9]+$"
                     }
                   }
+                },
+                "example": {
+                  "id": "00000000-0000-0000-0000-000000000021",
+                  "status": "SUBMITTED",
+                  "amountPaise": "70000"
                 }
               }
             }
@@ -369,8 +508,18 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "409": {
+            "$ref": "#/components/responses/KeyConflict"
           }
-        }
+        },
+        "description": "Active payer in a Live fund. Use the actual IST payment date. Pending adds no cash. Use a fresh UUID per logical write. A timeout leaves commit unknown. Refresh and retry with the same principal, fund, key, target and body for the original status and result. Changed input conflicts."
       },
       "get": {
         "operationId": "Review",
@@ -428,13 +577,44 @@
                             "type": "string"
                           },
                           "paidOn": {
-                            "type": "string"
+                            "type": "string",
+                            "format": "date"
                           },
                           "payerName": {
                             "type": "string"
                           }
                         }
                       }
+                    }
+                  }
+                },
+                "examples": {
+                  "assignedReviewer": {
+                    "value": {
+                      "items": [
+                        {
+                          "id": "00000000-0000-0000-0000-000000000021",
+                          "status": "SUBMITTED",
+                          "amountPaise": "70000",
+                          "upiRef": "261210000123",
+                          "paidOn": "2026-12-10",
+                          "payerName": "Demo Member"
+                        }
+                      ]
+                    }
+                  },
+                  "ordinaryMember": {
+                    "value": {
+                      "items": [
+                        {
+                          "id": "00000000-0000-0000-0000-000000000021",
+                          "status": "SUBMITTED",
+                          "amountPaise": "70000",
+                          "upiRef": "********0123",
+                          "paidOn": "2026-12-10",
+                          "payerName": "Demo Member"
+                        }
+                      ]
                     }
                   }
                 }
@@ -466,8 +646,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "description": "Active member. Only the payer and assigned reviewer see the full reference."
       }
     },
     "/funds/{fundId}/payments/{paymentId}/confirm": {
@@ -534,6 +721,11 @@
                       "pattern": "^[0-9]+$"
                     }
                   }
+                },
+                "example": {
+                  "id": "00000000-0000-0000-0000-000000000021",
+                  "status": "CONFIRMED",
+                  "amountPaise": "70000"
                 }
               }
             }
@@ -563,8 +755,49 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "409": {
+            "$ref": "#/components/responses/KeyConflict"
+          },
+          "403": {
+            "description": "Ineligible reviewer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "traceId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "code": "FORBIDDEN",
+                  "message": "Independent review required.",
+                  "traceId": "demo-forbidden"
+                }
+              }
+            }
           }
-        }
+        },
+        "description": "Independent Admin for a member payment, Vice Admin for an Admin payment. Never the recorder. Use a fresh UUID per logical write. A timeout leaves commit unknown. Refresh and retry with the same principal, fund, key, target and body for the original status and result. Changed input conflicts."
       }
     },
     "/funds/{fundId}/ledger": {
@@ -617,6 +850,15 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "00000000-0000-0000-0000-000000000022",
+                      "entryType": "CONTRIBUTION",
+                      "amountPaise": "70000"
+                    }
+                  ]
                 }
               }
             }
@@ -646,8 +888,15 @@
                 }
               }
             }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
-        }
+        },
+        "description": "Active member. Only posted entries."
       }
     }
   }

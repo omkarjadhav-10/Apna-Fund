@@ -1,0 +1,246 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Fund access for Financial (week one)",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "https://localhost:8082/internal/v1"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "serviceBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "security": [
+    {
+      "serviceBearer": []
+    }
+  ],
+  "paths": {
+    "/funds/{fundId}/access": {
+      "get": {
+        "operationId": "FundAccess",
+        "description": "Financial service bearer identity only. Validate delegated actorId against the authenticated delegation. Return permitted membership IDs effective on the IST business date on. Fixed Live demo roster only. Fail closed on outage.",
+        "parameters": [
+          {
+            "name": "fundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000001"
+          },
+          {
+            "name": "actorId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000002"
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-10"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active membership",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "membershipId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "MEMBER",
+                        "ADMIN",
+                        "VICE_ADMIN"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ACTIVE"
+                      ]
+                    },
+                    "fundStatus": {
+                      "type": "string",
+                      "enum": [
+                        "LIVE"
+                      ]
+                    },
+                    "rosterVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "effectiveRoster": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "uniqueItems": true,
+                      "minItems": 1
+                    }
+                  },
+                  "required": [
+                    "membershipId",
+                    "role",
+                    "status",
+                    "fundStatus",
+                    "rosterVersion",
+                    "effectiveRoster"
+                  ],
+                  "additionalProperties": false
+                },
+                "examples": {
+                  "member": {
+                    "value": {
+                      "membershipId": "00000000-0000-0000-0000-000000000012",
+                      "role": "MEMBER",
+                      "status": "ACTIVE",
+                      "fundStatus": "LIVE",
+                      "rosterVersion": 1,
+                      "effectiveRoster": [
+                        "00000000-0000-0000-0000-000000000012",
+                        "00000000-0000-0000-0000-000000000013"
+                      ]
+                    }
+                  },
+                  "admin": {
+                    "value": {
+                      "membershipId": "00000000-0000-0000-0000-000000000013",
+                      "role": "ADMIN",
+                      "status": "ACTIVE",
+                      "fundStatus": "LIVE",
+                      "rosterVersion": 1,
+                      "effectiveRoster": [
+                        "00000000-0000-0000-0000-000000000012",
+                        "00000000-0000-0000-0000-000000000013"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "traceId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "code": "UNAUTHORIZED",
+                  "message": "Authentication required.",
+                  "traceId": "demo-unauthorized"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Inaccessible resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "traceId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "code": "NOT_FOUND",
+                  "message": "Resource not found.",
+                  "traceId": "demo-not_found"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Access check unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "traceId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "code": "UNAVAILABLE",
+                  "message": "Retry later.",
+                  "traceId": "demo-unavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

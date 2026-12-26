@@ -27,6 +27,7 @@ tests {
     expect(res.getStatus()).to.equal(201);
     expect(res.getBody().status).to.equal("SUBMITTED");
     expect(res.getBody().amountPaise).to.equal("70000");
+    expect(res.getBody().id).to.be.a("string").and.not.empty;
   });
 }
 
