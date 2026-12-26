@@ -3,13 +3,15 @@ package dev.apna.financial;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
-import jakarta.servlet.Filter;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletRequestWrapper;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import java.security.interfaces.RSAPublicKey;
+import org.springframework.security.oauth2.jwt.*;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
-import java.security.Principal;
 import java.time.*;
 import java.util.HashMap;
 import java.util.Map;
@@ -42,8 +44,9 @@ class SubmissionTest {
     static final Path ROOT = Path.of("../..");
     static final ObjectMapper JSON = new ObjectMapper();
     static final String PASSWORD = UUID.randomUUID().toString();
-    static final String MEMBER = UUID.randomUUID().toString();
-    static final String OUTSIDER = UUID.randomUUID().toString();
+    static final RSAKey SIGNER;
+    static final String MEMBER;
+    static final String OUTSIDER;
     static final String SERVICE = UUID.randomUUID().toString();
     static final GenericContainer<?> PG = new GenericContainer<>("postgres:17")
         .withEnv("POSTGRES_PASSWORD", PASSWORD)
@@ -59,6 +62,9 @@ class SubmissionTest {
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
         try {
             seed = JSON.readTree(ROOT.resolve("contracts/seed.json").toFile());
+            SIGNER = new RSAKeyGenerator(2048).keyID("fixture").generate();
+            MEMBER = token("memberId", "apna-api");
+            OUTSIDER = token("outsiderId", "apna-api");
             var active = JSON.readTree(ROOT.resolve("contracts/internal-v1.json").toFile())
                 .at("/paths/~1funds~1{fundId}~1access/get/responses/200/content/application~1json/examples/member/value");
             fund = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -78,7 +84,7 @@ class SubmissionTest {
                 exchange.close();
             });
             fund.start();
-        } catch (IOException e) {
+        } catch (IOException | com.nimbusds.jose.JOSEException e) {
             throw new ExceptionInInitializerError(e);
         }
     }
@@ -114,20 +120,21 @@ class SubmissionTest {
             return Clock.fixed(Instant.parse("2026-12-10T06:30:00Z"), ZoneId.of("Asia/Kolkata"));
         }
 
-        @Bean
-        Filter identity() {
-            return (request, response, chain) -> {
-                var req = (HttpServletRequest) request;
-                String token = req.getHeader("Authorization");
-                String actor = ("Bearer " + MEMBER).equals(token) ? value("memberId")
-                    : ("Bearer " + OUTSIDER).equals(token) ? value("outsiderId") : null;
-                chain.doFilter(new HttpServletRequestWrapper(req) {
-                    @Override public Principal getUserPrincipal() {
-                        return actor == null ? null : () -> actor;
-                    }
-                }, response);
-            };
-        }
+    }
+
+    @TestBean
+    RSAPublicKey identityKey;
+
+    static RSAPublicKey identityKey() throws Exception {
+        return SIGNER.toRSAPublicKey();
+    }
+
+    static String token(String actor, String audience) {
+        var encoder = new NimbusJwtEncoder(new ImmutableJWKSet<>(new com.nimbusds.jose.jwk.JWKSet(SIGNER)));
+        var claims = JwtClaimsSet.builder().issuer("apna-identity").subject(value(actor))
+            .audience(java.util.List.of(audience)).issuedAt(Instant.now())
+            .expiresAt(Instant.now().plusSeconds(600)).build();
+        return encoder.encode(JwtEncoderParameters.from(claims)).getTokenValue();
     }
 
     @Autowired TestRestTemplate http;
@@ -170,6 +177,7 @@ class SubmissionTest {
         String key = value("submitKey");
         assertThat(db.queryForObject("select current_user", String.class)).isEqualTo("financial_runtime");
         assertThat(db.queryForObject("select cash from fund_accounts", Long.class)).isZero();
+        assertThat(submit(token("memberId", "other"), key, "70000").getStatusCode().value()).isEqualTo(401);
         assertThat(submit("unknown", key, "70000").getStatusCode().value()).isEqualTo(401);
         assertThat(submit(OUTSIDER, key, "70000").getStatusCode().value()).isEqualTo(404);
         assertThat(submit(MEMBER, key, "0").getStatusCode().value()).isEqualTo(422);
