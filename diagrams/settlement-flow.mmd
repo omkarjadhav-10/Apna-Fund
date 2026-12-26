@@ -1,0 +1,14 @@
+sequenceDiagram
+    Member->>Financial: Request exit estimate
+    Financial->>Fund: Check officer and membership status
+    Financial-->>Member: Share and deductions
+    Reviewer->>Financial: Accept eligible exit
+    Financial->>Financial: Freeze amount and stop dues
+    Financial->>Fund: Mark exiting
+    alt Insufficient cash
+    Financial-->>Member: Waiting in FIFO order
+    else Cash available at head
+    Admin->>Financial: Record external payout
+    Financial->>Financial: Post settlement once
+    Financial->>Fund: Mark exited
+    end

@@ -1,0 +1,9 @@
+sequenceDiagram
+    Android->>Identity: Google ID token through gateway
+    Identity->>Google: Verify against trusted signing keys
+    Identity->>Identity: Validate claims and bind subject
+    Identity-->>Android: Access and refresh tokens
+    Android->>Gateway: GET /me
+    Gateway->>Identity: Read profile
+    Gateway->>Fund: List memberships
+    Gateway-->>Android: Profile and authorized funds
