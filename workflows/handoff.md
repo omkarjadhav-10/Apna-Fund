@@ -43,3 +43,20 @@ Omkar owns Financial. Mangesh reviews the Identity principal and dated Fund look
 Added the read-only Fund service, local Live roster, owner-only Liquibase migration and gateway trust configuration. GET /api/v1/funds uses the signed subject. Internal access requires the Financial bearer and X-Actor-Token matching actorId. O3 can use the setup in docs/LOCAL_SETUP.md. Use a new Fund changeset for corrections. No financial effects or idempotency keys.
 
 Maven verify and python -B infrastructure/check_fund.py passed on Java 21 and PostgreSQL 17. Both roles matched O1, the outsider saw an empty list and 404, foreign funds returned 404 and mismatched delegation returned 401. Local Google fixtures only. Outage injection and T11/T12 await Financial integration.
+
+## O4 · Confirm and read · feat/O4-confirm-ledger
+
+Omkar owns Financial. Mangesh reviews M3 delegation and fund isolation. P05 [Payments 4:186](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-186) and [Verify payment 5:328](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-328), P06 [Ledger 4:431](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-431), P04 Home 3:15.
+
+- Financial implements the existing dashboard, payments and ledger GETs and POST /api/v1/funds/{fundId}/payments/{paymentId}/confirm. It verifies the user JWT and delegates that subject to M3 before acquiring the account lock. The fixed roster permits the independent Admin to confirm a member payment. Only the Vice Admin may review an Admin payment.
+- Keep one UUID Idempotency-Key for the same fund, actor, route and target after an unknown result. A matching retry returns the original 200. Different payment under the same key returns 409 KEY_CONFLICT. A second decision under another key returns 409 ALREADY_DECIDED. Foreign access returns 404.
+- Changesets o4-01 and o4-02 add decision audit, allocations, posting uniqueness and payer role. Apply forward corrections. See [Financial setup](../services/financial-service/README.md) for commands and the local Compose overlay. No shared Compose edits.
+
+| T12 state in paise | Cash | Principal | Due | Reserved | Advance | Gross settlement | Residual | Journal rows |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Submitted | 0 | 0 | 70000 | 0 | 0 | 0 | 0 | 0 |
+| Confirmed | 70000 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| Replayed | 70000 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+
+- Financial Maven verify passed seven tests on PostgreSQL 17. T11 and T12 include concurrent retries, two competing keys, self-review refusal, reference masking and a one-paisa mismatch that rolled back the decision, allocation, charge update, journal and operation. A 10 December payment confirmed on 11 December kept 10 December as its effective date.
+- All seven public Bruno requests passed through the local HTTPS gateway with M2 Identity, M3 Fund and Financial. Two sessions returned the same contribution, including after a Financial restart. The replayed payment ID was f4b0d7da-9532-4b49-a98c-3c8067c5b878. No live Google account, real transfer or Android device was used. O5 owns the screens. The integration tests retain doubles for controlled refusal and outage cases.

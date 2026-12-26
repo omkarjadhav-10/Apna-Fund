@@ -129,3 +129,40 @@ CREATE INDEX payments_review ON payments (fund_id, status, created_at);
 GRANT SELECT ON payments TO financial_runtime;
 GRANT INSERT (id, fund_id, membership_id, purpose, method, amount, upi_ref, paid_on,
               recorded_by, idempotency_key) ON payments TO financial_runtime;
+
+--changeset omkar:o4-01 dbms:postgresql
+ALTER TABLE payments
+    ADD COLUMN confirmed_by uuid,
+    ADD COLUMN confirmed_at timestamptz,
+    ADD CONSTRAINT independent_review CHECK (confirmed_by <> recorded_by),
+    ADD CONSTRAINT decision_audit CHECK (
+        (confirmed_by IS NULL) = (confirmed_at IS NULL)
+        AND (status <> 'CONFIRMED' OR confirmed_by IS NOT NULL)
+        AND (status <> 'SUBMITTED' OR confirmed_by IS NULL)
+    );
+GRANT UPDATE (status, confirmed_by, confirmed_at) ON payments TO financial_runtime;
+
+CREATE TABLE payment_allocations (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    fund_id uuid NOT NULL,
+    payment_id uuid NOT NULL,
+    charge_id uuid,
+    ledger_entry_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('CONTRIBUTION', 'ADVANCE_IN')),
+    amount bigint NOT NULL CHECK (amount > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (fund_id, payment_id) REFERENCES payments(fund_id, id),
+    FOREIGN KEY (fund_id, charge_id) REFERENCES charges(fund_id, id),
+    FOREIGN KEY (fund_id, ledger_entry_id) REFERENCES ledger_entries(fund_id, id),
+    CHECK ((kind = 'ADVANCE_IN') = (charge_id IS NULL)),
+    UNIQUE NULLS NOT DISTINCT (fund_id, payment_id, charge_id)
+);
+CREATE UNIQUE INDEX one_payment_posting_per_kind
+    ON ledger_entries (fund_id, source_id, entry_type)
+    WHERE source_type = 'PAYMENT' AND entry_type IN ('CONTRIBUTION','ADVANCE_IN');
+GRANT SELECT, INSERT ON payment_allocations TO financial_runtime;
+
+--changeset omkar:o4-02 dbms:postgresql
+-- Snapshot the authenticated payer role for the fixed week-one roster.
+ALTER TABLE payments ADD COLUMN payer_role text CHECK (payer_role IN ('MEMBER','ADMIN','VICE_ADMIN'));
+GRANT INSERT (payer_role) ON payments TO financial_runtime;

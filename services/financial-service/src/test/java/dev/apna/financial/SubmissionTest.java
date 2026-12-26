@@ -45,6 +45,7 @@ class SubmissionTest {
     static final ObjectMapper JSON = new ObjectMapper();
     static final String PASSWORD = UUID.randomUUID().toString();
     static final RSAKey SIGNER;
+    static final String ADMIN;
     static final String MEMBER;
     static final String OUTSIDER;
     static final String SERVICE = UUID.randomUUID().toString();
@@ -63,21 +64,29 @@ class SubmissionTest {
         try {
             seed = JSON.readTree(ROOT.resolve("contracts/seed.json").toFile());
             SIGNER = new RSAKeyGenerator(2048).keyID("fixture").generate();
+            ADMIN = token("adminId", "apna-api");
             MEMBER = token("memberId", "apna-api");
             OUTSIDER = token("outsiderId", "apna-api");
-            var active = JSON.readTree(ROOT.resolve("contracts/internal-v1.json").toFile())
-                .at("/paths/~1funds~1{fundId}~1access/get/responses/200/content/application~1json/examples/member/value");
+            var examples = JSON.readTree(ROOT.resolve("contracts/internal-v1.json").toFile())
+                .at("/paths/~1funds~1{fundId}~1access/get/responses/200/content/application~1json/examples");
+            var active = examples.at("/member/value");
+            var admin = examples.at("/admin/value");
             fund = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             fund.createContext("/internal/v1/funds/" + value("fundId") + "/access", exchange -> {
                 String query = exchange.getRequestURI().getQuery();
+                boolean reviewer = query.equals("actorId=" + value("adminId") + "&on=2026-12-11")
+                    || query.equals("actorId=" + value("adminId") + "&on=" + value("paidOn"));
                 int status = 400;
                 if (("Bearer " + SERVICE).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
-                    if (query.equals("actorId=" + value("memberId") + "&on=" + value("paidOn")))
+                    if (reviewer || query.equals("actorId=" + value("memberId") + "&on=2026-12-11")
+                            || query.equals("actorId=" + value("memberId") + "&on=" + value("paidOn")))
                         status = accessStatus.get();
-                    if (query.equals("actorId=" + value("outsiderId") + "&on=" + value("paidOn")))
+                    if (query.startsWith("actorId=" + value("outsiderId") + "&on="))
                         status = 404;
                 }
-                byte[] body = JSON.writeValueAsBytes(status == 200 ? active : Map.of());
+                String delegated = exchange.getRequestHeaders().getFirst("X-Actor-Token");
+                if (status == 200 && !(reviewer ? ADMIN : MEMBER).equals(delegated)) status = 401;
+                byte[] body = JSON.writeValueAsBytes(status == 200 ? (reviewer ? admin : active) : Map.of());
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status, body.length);
                 exchange.getResponseBody().write(body);
@@ -117,7 +126,7 @@ class SubmissionTest {
     static class Fixture {
         @Bean @Primary
         Clock fixedClock() {
-            return Clock.fixed(Instant.parse("2026-12-10T06:30:00Z"), ZoneId.of("Asia/Kolkata"));
+            return Clock.fixed(Instant.parse("2026-12-11T06:30:00Z"), ZoneId.of("Asia/Kolkata"));
         }
 
     }
@@ -162,7 +171,7 @@ class SubmissionTest {
         assertThat(submit(MEMBER, null, "70000").getStatusCode().value()).isEqualTo(422);
         assertThat(submit(MEMBER, "invalid", "70000").getStatusCode().value()).isEqualTo(422);
         Map<String, Object> invalid = Map.of("amountPaise", 70000, "method", "CASH", "purpose", "LOAN",
-                "paidOn", "2026-12-11", "upiRef", " ", "actorId", value("adminId"));
+                "paidOn", "2026-12-12", "upiRef", " ", "actorId", value("adminId"));
         invalid.forEach((field, input) -> {
             var response = post(MEMBER, key, Map.of(field, input));
             assertThat(response.getStatusCode().value()).as(field).isEqualTo(422);
@@ -221,5 +230,133 @@ class SubmissionTest {
         assertThat(db.queryForObject("select cash from fund_accounts", Long.class)).isZero();
         assertThat(db.queryForObject("select count(*) from ledger_entries", Integer.class)).isZero();
         assertThat(db.queryForObject("select amount-paid_amount-waived_amount from charges", Long.class)).isEqualTo(70000L);
+    }
+
+    @org.junit.jupiter.api.BeforeEach
+    void resetDisposableFixture() throws Exception {
+        accessStatus.set(200);
+        var reset = PG.execInContainer("psql", "-U", "financial_migration", "-d", "financial_db",
+            "-v", "ON_ERROR_STOP=1", "-c", """
+            TRUNCATE operations CASCADE;
+            UPDATE fund_accounts SET cash=0, version=0;
+            UPDATE charges SET paid_amount=0;
+            """);
+        assertThat(reset.getExitCode()).as(reset.getStderr()).isZero();
+    }
+
+    ResponseEntity<JsonNode> confirm(String actor, String fundId, String id, String key) {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(actor);
+        headers.set("Idempotency-Key", key);
+        return http.postForEntity("/api/v1/funds/" + fundId + "/payments/" + id + "/confirm",
+            new HttpEntity<>(headers), JsonNode.class);
+    }
+
+    JsonNode read(String token, String path) {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        var result = http.exchange("/api/v1/funds/" + value("fundId") + "/" + path,
+                HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+        assertThat(result.getStatusCode().value()).isEqualTo(200);
+        return result.getBody();
+    }
+
+    String pending(String amount) {
+        return submit(MEMBER, value("submitKey"), amount).getBody().get("id").asText();
+    }
+
+    @Test
+    void t12IndependentConfirmationAndReplay() {
+        String id = pending("70000"), key = value("confirmKey"), fundId = value("fundId");
+        assertThat(read(ADMIN, "payments").at("/items/0/upiRef").asText()).isEqualTo(value("reference"));
+        assertThat(read(MEMBER, "ledger").get("items").size()).isZero();
+        assertThat(confirm(MEMBER, fundId, id, key).getStatusCode().value()).isEqualTo(403);
+        assertThat(confirm(OUTSIDER, fundId, id, key).getStatusCode().value()).isEqualTo(404);
+        assertThat(confirm(ADMIN, fundId, id, value("submitKey")).getStatusCode().value()).isEqualTo(409);
+        accessStatus.set(503);
+        assertThat(confirm(ADMIN, fundId, id, key).getStatusCode().value()).isEqualTo(503);
+        accessStatus.set(200);
+        var first = confirm(ADMIN, fundId, id, key);
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        assertThat(first.getBody().get("status").asText()).isEqualTo("CONFIRMED");
+        assertThat(first.getBody().get("id").asText()).isEqualTo(id);
+        assertThat(first.getBody().get("amountPaise").textValue()).isEqualTo("70000");
+        var retry = confirm(ADMIN, fundId, id, key);
+        assertThat(retry.getStatusCode().value()).isEqualTo(200);
+        assertThat(retry.getBody()).isEqualTo(first.getBody());
+        assertThat(confirm(ADMIN, UUID.randomUUID().toString(), id, key).getStatusCode().value()).isEqualTo(404);
+        assertThat(confirm(ADMIN, fundId, id, UUID.randomUUID().toString()).getStatusCode().value()).isEqualTo(409);
+        assertThat(db.queryForObject("select amount from payment_allocations", Long.class)).isEqualTo(70000L);
+        assertThat(db.queryForObject("select confirmed_by::text from payments", String.class)).isEqualTo(value("adminId"));
+        assertThat(db.queryForObject("select (confirmed_at at time zone 'Asia/Kolkata')::date::text from payments",
+                String.class)).isEqualTo("2026-12-11");
+        assertThat(db.queryForObject("select effective_date::text from ledger_entries", String.class)).isEqualTo(value("paidOn"));
+        assertThat(read(MEMBER,"dashboard").get("duesPaise").textValue()).isEqualTo("0");
+        for (String user : new String[]{MEMBER, ADMIN}) {
+            JsonNode ledger = read(user, "ledger");
+            assertThat(ledger.get("items").size()).isOne();
+            assertThat(ledger.at("/items/0/entryType").textValue()).isEqualTo("CONTRIBUTION");
+            assertThat(ledger.at("/items/0/amountPaise").textValue()).isEqualTo("70000");
+            assertThat(ledger.toString()).doesNotContain(value("reference"));
+            assertThat(read(user, "dashboard").get("cashPaise").textValue()).isEqualTo("70000");
+        }
+    }
+
+    @Test
+    void racingDecisionsPostOnce() {
+        String id = pending("70000"), f = value("fundId");
+        var other = CompletableFuture.supplyAsync(() -> confirm(ADMIN, f, id, value("confirmKey")));
+        var current = confirm(ADMIN, f, id, UUID.randomUUID().toString());
+        assertThat(java.util.List.of(current.getStatusCode().value(), other.join().getStatusCode().value()))
+            .containsExactlyInAnyOrder(200, 409);
+        assertThat(db.queryForObject("select cash from fund_accounts", Long.class)).isEqualTo(70000L);
+        assertThat(db.queryForObject("select count(*) from ledger_entries", Integer.class)).isOne();
+        assertThat(db.queryForObject("select count(*) from payment_allocations", Integer.class)).isOne();
+    }
+
+    @Test
+    void imbalanceRollsBackAllWritesAndLeavesKeyReusable() {
+        String id = pending("71000"), key = value("confirmKey"), f = value("fundId");
+        db.update("update fund_accounts set cash=1");
+        var refusal = confirm(ADMIN, f, id, key);
+        assertThat(refusal.getStatusCode().value()).isEqualTo(409);
+        assertThat(refusal.getBody().get("code").textValue()).isEqualTo("UNBALANCED");
+        assertThat(db.queryForObject("select status from payments", String.class)).isEqualTo("SUBMITTED");
+        assertThat(db.queryForObject("select paid_amount from charges", Long.class)).isZero();
+        assertThat(db.queryForObject("select count(*) from ledger_entries", Integer.class)).isZero();
+        assertThat(db.queryForObject("select count(*) from payment_allocations", Integer.class)).isZero();
+        assertThat(db.queryForObject("select count(*) from operations", Integer.class)).isOne();
+        db.update("update fund_accounts set cash=0");
+        assertThat(confirm(ADMIN, f, id, key).getStatusCode().value()).isEqualTo(200);
+        assertThat(db.queryForObject("select amount from payment_allocations where kind='ADVANCE_IN'", Long.class))
+            .isEqualTo(1000L);
+        assertThat(db.queryForObject("select cash from fund_accounts", Long.class)).isEqualTo(71000L);
+    }
+
+    @Test
+    void concurrentSameKeyAndDifferentPaymentTarget() {
+        String id = pending("10000"), f = value("fundId"), key = value("confirmKey");
+        var other = CompletableFuture.supplyAsync(() -> confirm(ADMIN, f, id, key));
+        var current = confirm(ADMIN, f, id, key);
+        var parallel = other.join();
+        assertThat(current.getStatusCode().value()).isEqualTo(200);
+        assertThat(parallel.getStatusCode().value()).isEqualTo(200);
+        assertThat(current.getBody()).isEqualTo(parallel.getBody());
+        var next = post(MEMBER, UUID.randomUUID().toString(), Map.of("upiRef", "261210000125"));
+        String second = next.getBody().get("id").asText();
+        var conflict = confirm(ADMIN, f, second, key);
+        assertThat(conflict.getStatusCode().value()).isEqualTo(409);
+        assertThat(conflict.getBody().get("code").textValue()).isEqualTo("KEY_CONFLICT");
+        assertThat(read(MEMBER, "dashboard").get("duesPaise").textValue()).isEqualTo("60000");
+        assertThat(db.queryForObject("select cash from fund_accounts", Long.class)).isEqualTo(10000L);
+    }
+
+    @Test
+    void adminCannotApproveOwnPaymentAndOtherMemberSeesOnlySuffix() {
+        var own = submit(ADMIN, value("submitKey"), "70000").getBody().get("id").asText();
+        assertThat(confirm(ADMIN, value("fundId"), own, value("confirmKey")).getStatusCode().value()).isEqualTo(403);
+        assertThat(confirm(MEMBER, value("fundId"), own, value("confirmKey")).getStatusCode().value()).isEqualTo(403);
+        assertThat(read(MEMBER, "payments").at("/items/0/upiRef").textValue()).isEqualTo("********0123");
+        assertThat(db.queryForObject("select cash from fund_accounts", Long.class)).isZero();
     }
 }

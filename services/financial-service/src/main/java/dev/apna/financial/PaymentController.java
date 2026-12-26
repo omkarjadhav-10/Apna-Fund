@@ -1,7 +1,8 @@
 package dev.apna.financial;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.security.Principal;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -17,7 +18,13 @@ class PaymentController {
     private final FundAccess access;
     private final Submissions submissions;
 
-    PaymentController(Clock clock, FundAccess access, Submissions submissions) {
+    private final PaymentQueries queries;
+    private final Confirmations confirmations;
+
+    PaymentController(Clock clock, FundAccess access, Submissions submissions,
+                      PaymentQueries queries, Confirmations confirmations) {
+        this.queries = queries;
+        this.confirmations = confirmations;
         this.clock = clock;
         this.access = access;
         this.submissions = submissions;
@@ -25,11 +32,11 @@ class PaymentController {
 
     @PostMapping("/api/v1/funds/{fundId}/payments")
     @ResponseStatus(HttpStatus.CREATED)
-    Submissions.Result submit(Principal principal, @PathVariable String fundId,
+    Submissions.Result submit(@AuthenticationPrincipal Jwt principal, @PathVariable String fundId,
             @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @RequestBody JsonNode body) {
         if (principal == null) throw new Problem(401, "UNAUTHORIZED", "Authentication required.");
-        UUID actor = uuid(principal.getName());
+        UUID actor = uuid(principal.getSubject());
         UUID fund = uuid(fundId);
         UUID operation = uuid(key);
         String amount = body.path("amountPaise").textValue();
@@ -45,8 +52,41 @@ class PaymentController {
         if (paise <= 0 || paidOn.isAfter(LocalDate.now(clock))) throw Problem.invalid();
 
         // Recheck even on replay. Never wait for Fund while holding a Financial lock.
-        UUID membership = access.payer(fund, actor, paidOn);
-        return submissions.record(fund, actor, membership, operation, paise, reference, paidOn);
+        var payer = access.lookup(fund, principal, paidOn);
+        return submissions.record(fund, actor, payer, operation, paise, reference, paidOn);
+    }
+
+    @PostMapping("/api/v1/funds/{fundId}/payments/{paymentId}/confirm")
+    Submissions.Result confirm(@AuthenticationPrincipal Jwt principal, @PathVariable String fundId, @PathVariable String paymentId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody(required = false) byte[] body) {
+        if (body != null && body.length > 0) throw Problem.invalid();
+        UUID actor = uuid(principal.getSubject()), fund = uuid(fundId), operation = uuid(key);
+        var reviewer = access.lookup(fund, principal, LocalDate.now(clock));
+        var payment = queries.payment(fund, uuid(paymentId));
+        if (!payment.canReview(actor, reviewer))
+            throw new Problem(403, "FORBIDDEN", "Independent review required.");
+        return confirmations.confirm(fund, actor, operation, payment);
+    }
+
+    @GetMapping("/api/v1/funds/{fundId}/payments")
+    PaymentQueries.Items<PaymentQueries.Review> review(@AuthenticationPrincipal Jwt principal, @PathVariable String fundId) {
+        UUID fund = uuid(fundId), actor = uuid(principal.getSubject());
+        return queries.review(fund, actor, access.lookup(fund, principal, LocalDate.now(clock)));
+    }
+
+    @GetMapping("/api/v1/funds/{fundId}/dashboard")
+    PaymentQueries.Dashboard dashboard(@AuthenticationPrincipal Jwt principal, @PathVariable String fundId) {
+        UUID fund = uuid(fundId);
+        var member = access.lookup(fund, principal, LocalDate.now(clock));
+        return queries.dashboard(fund, member.membershipId());
+    }
+
+    @GetMapping("/api/v1/funds/{fundId}/ledger")
+    PaymentQueries.Items<PaymentQueries.Entry> ledger(@AuthenticationPrincipal Jwt principal, @PathVariable String fundId) {
+        UUID fund = uuid(fundId);
+        access.lookup(fund, principal, LocalDate.now(clock));
+        return queries.ledger(fund);
     }
 
     private static UUID uuid(String value) {
