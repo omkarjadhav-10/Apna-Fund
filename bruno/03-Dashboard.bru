@@ -1,0 +1,21 @@
+meta {
+  name: Dashboard
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/funds/{{fundId}}/dashboard
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{memberToken}}
+}
+
+tests {
+  test("Dashboard returns 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

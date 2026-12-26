@@ -1,0 +1,27 @@
+meta {
+  name: Confirm
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/funds/{{fundId}}/payments/{{paymentId}}/confirm
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+headers {
+  Idempotency-Key: {{confirmKey}}
+}
+
+tests {
+  test("Confirm returns 200", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().status).to.equal("CONFIRMED");
+    expect(res.getBody().amountPaise).to.equal("70000");
+  });
+}
