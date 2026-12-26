@@ -1,0 +1,16 @@
+server:
+  port: 8082
+  ssl:
+    key-store: file:/app/fund-service.p12
+    key-store-password: ${FUND_KEYSTORE_PASSWORD}
+
+spring:
+  datasource:
+    url: jdbc:postgresql://postgres:5432/fund_db
+    username: fund_runtime
+    password: ${FUND_RUNTIME_PASSWORD}
+  liquibase:
+    user: fund_migration
+    password: ${FUND_MIGRATION_PASSWORD}
+    change-log: classpath:db/fund.sql
+    contexts: ${spring.profiles.active:default}
