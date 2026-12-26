@@ -1,8 +1,8 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "B1-O1 Financial bootstrap",
-    "version": "1.1.0"
+    "title": "Financial bootstrap and opening review",
+    "version": "1.2.0"
   },
   "paths": {
     "/internal/v1/funds/{fundId}/bootstrap": {
@@ -512,6 +512,603 @@
           }
         }
       }
+    },
+    "/api/v1/funds/{fundId}/opening-balances": {
+      "post": {
+        "operationId": "EnterOpening",
+        "description": "Setup Admin replaces the draft at batchVersion for the current roster. Increments version and invalidates prior confirmations. Difference is cash plus loan principal minus contributions, advances and income net of expenses. No posting.",
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fundId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000201"
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000221"
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          },
+          "200": {
+            "description": "Current review or original write receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "openingBatchId",
+                    "batchVersion",
+                    "rosterVersion",
+                    "outstandingPrincipalPaise",
+                    "declaredNetPaise",
+                    "differencePaise"
+                  ],
+                  "properties": {
+                    "openingBatchId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "batchVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "rosterVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "outstandingPrincipalPaise": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
+                    },
+                    "declaredNetPaise": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
+                    },
+                    "differencePaise": {
+                      "type": "string",
+                      "pattern": "^(0|-?[1-9][0-9]*)$"
+                    }
+                  }
+                },
+                "example": {
+                  "openingBatchId": "00000000-0000-0000-0000-000000000203",
+                  "batchVersion": 2,
+                  "rosterVersion": 1,
+                  "outstandingPrincipalPaise": "600000",
+                  "declaredNetPaise": "1000000",
+                  "differencePaise": "0"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "openingBatchId",
+                  "batchVersion",
+                  "rosterVersion",
+                  "cutoff",
+                  "cashPaise",
+                  "incomePaise",
+                  "expensesPaise",
+                  "residualPaise",
+                  "members"
+                ],
+                "properties": {
+                  "openingBatchId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "batchVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "rosterVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "cutoff": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "cashPaise": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "incomePaise": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "expensesPaise": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)$"
+                  },
+                  "residualPaise": {
+                    "type": "string",
+                    "pattern": "^(0|-?[1-9][0-9]*)$"
+                  },
+                  "members": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "membershipId",
+                        "joinedOn",
+                        "contributionsPaise",
+                        "incomeSharePaise",
+                        "advancePaise",
+                        "unpaidDuesPaise",
+                        "loans"
+                      ],
+                      "properties": {
+                        "membershipId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "joinedOn": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "contributionsPaise": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "incomeSharePaise": {
+                          "type": "string",
+                          "pattern": "^(0|-?[1-9][0-9]*)$"
+                        },
+                        "advancePaise": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "unpaidDuesPaise": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "loans": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "loanId",
+                              "outstandingPaise",
+                              "interestRateBps",
+                              "dueDate"
+                            ],
+                            "properties": {
+                              "loanId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "outstandingPaise": {
+                                "type": "string",
+                                "pattern": "^[1-9][0-9]*$"
+                              },
+                              "interestRateBps": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "dueDate": {
+                                "type": "string",
+                                "format": "date"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "example": {
+                "openingBatchId": "00000000-0000-0000-0000-000000000203",
+                "batchVersion": 1,
+                "rosterVersion": 1,
+                "cutoff": "2026-12-09",
+                "cashPaise": "400000",
+                "incomePaise": "12000",
+                "expensesPaise": "2000",
+                "residualPaise": "0",
+                "members": [
+                  {
+                    "membershipId": "00000000-0000-0000-0000-000000000012",
+                    "joinedOn": "2026-01-01",
+                    "contributionsPaise": "490000",
+                    "incomeSharePaise": "5000",
+                    "advancePaise": "10000",
+                    "unpaidDuesPaise": "2000",
+                    "loans": [
+                      {
+                        "loanId": "00000000-0000-0000-0000-000000000231",
+                        "outstandingPaise": "600000",
+                        "interestRateBps": 125,
+                        "dueDate": "2027-03-01"
+                      }
+                    ]
+                  },
+                  {
+                    "membershipId": "00000000-0000-0000-0000-000000000013",
+                    "joinedOn": "2026-01-01",
+                    "contributionsPaise": "490000",
+                    "incomeSharePaise": "5000",
+                    "advancePaise": "0",
+                    "unpaidDuesPaise": "0",
+                    "loans": []
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/funds/{fundId}/opening-balances/{id}": {
+      "get": {
+        "operationId": "ReviewOpening",
+        "description": "Active Setup member reads only their own current figures before confirming.",
+        "security": [
+          {
+            "memberBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fundId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000201"
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000203"
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          },
+          "200": {
+            "description": "Current review or original write receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "openingBatchId",
+                    "batchVersion",
+                    "rosterVersion",
+                    "cutoff",
+                    "member",
+                    "confirmed"
+                  ],
+                  "properties": {
+                    "openingBatchId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "batchVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "rosterVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "cutoff": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "member": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "membershipId",
+                        "joinedOn",
+                        "contributionsPaise",
+                        "incomeSharePaise",
+                        "advancePaise",
+                        "unpaidDuesPaise",
+                        "loans"
+                      ],
+                      "properties": {
+                        "membershipId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "joinedOn": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "contributionsPaise": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "incomeSharePaise": {
+                          "type": "string",
+                          "pattern": "^(0|-?[1-9][0-9]*)$"
+                        },
+                        "advancePaise": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "unpaidDuesPaise": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "loans": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "loanId",
+                              "outstandingPaise",
+                              "interestRateBps",
+                              "dueDate"
+                            ],
+                            "properties": {
+                              "loanId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "outstandingPaise": {
+                                "type": "string",
+                                "pattern": "^[1-9][0-9]*$"
+                              },
+                              "interestRateBps": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "dueDate": {
+                                "type": "string",
+                                "format": "date"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "confirmed": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "openingBatchId": "00000000-0000-0000-0000-000000000203",
+                  "batchVersion": 2,
+                  "rosterVersion": 1,
+                  "cutoff": "2026-12-09",
+                  "member": {
+                    "membershipId": "00000000-0000-0000-0000-000000000012",
+                    "joinedOn": "2026-01-01",
+                    "contributionsPaise": "490000",
+                    "incomeSharePaise": "5000",
+                    "advancePaise": "10000",
+                    "unpaidDuesPaise": "2000",
+                    "loans": [
+                      {
+                        "loanId": "00000000-0000-0000-0000-000000000231",
+                        "outstandingPaise": "600000",
+                        "interestRateBps": 125,
+                        "dueDate": "2027-03-01"
+                      }
+                    ]
+                  },
+                  "confirmed": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/funds/{fundId}/opening-balances/{id}/confirm": {
+      "post": {
+        "operationId": "ConfirmOpening",
+        "description": "Active Setup member confirms only their own figures for this balanced revision. No proxy confirmations.",
+        "security": [
+          {
+            "memberBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fundId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000201"
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000203"
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000222"
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "403": {
+            "$ref": "#/components/responses/403"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          },
+          "200": {
+            "description": "Current review or original write receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "openingBatchId",
+                    "batchVersion",
+                    "rosterVersion",
+                    "membershipId",
+                    "confirmed"
+                  ],
+                  "properties": {
+                    "openingBatchId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "batchVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "rosterVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "membershipId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "confirmed": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "openingBatchId": "00000000-0000-0000-0000-000000000203",
+                  "batchVersion": 2,
+                  "rosterVersion": 1,
+                  "membershipId": "00000000-0000-0000-0000-000000000012",
+                  "confirmed": true
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "batchVersion",
+                  "rosterVersion"
+                ],
+                "properties": {
+                  "batchVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "rosterVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "example": {
+                "batchVersion": 2,
+                "rosterVersion": 1
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -521,6 +1118,10 @@
         "scheme": "bearer"
       },
       "adminBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "memberBearer": {
         "type": "http",
         "scheme": "bearer"
       }
@@ -652,7 +1253,8 @@
                     "STALE_VERSION",
                     "UNBALANCED",
                     "CONFIRMATIONS_PENDING",
-                    "ALREADY_SEALED"
+                    "ALREADY_SEALED",
+                    "ALREADY_CONFIRMED"
                   ]
                 },
                 "message": {

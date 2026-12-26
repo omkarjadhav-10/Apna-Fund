@@ -189,3 +189,59 @@ snapshot, initial Admin and offline consent need agreement with Fund. The review
 writer must lock the account before changing a draft and invalidate confirmations
 on edits. It is outside this slice. Do not enable concurrent roster changes without
 the Fund permit protocol. Gateway, device and Fund go-live remain unverified.
+
+## B1-O3 · Opening entry and member confirmation · omkar/b1-o3-opening-balances
+
+Omkar · P02 frames 61–64 and 84–89. Financial provider and
+[contract examples](../contracts/financial-bootstrap-v1.json) for Mangesh's Setup client.
+Based on #18. The Financial tests now call the entry and confirmation APIs in place
+of migration-owner staging.
+
+### Contract under /api/v1/funds/{fundId}
+
+- POST /opening-balances as Setup Admin with the bootstrap batch ID, expected
+  batch version and current roster version. Send a complete replacement including
+  every effective membership exactly once. Dates run from fund start through cutoff
+  for joins. Preserve imported principal, rate in basis points and due date even
+  for an overdue loan. Return 200 and the new version with a signed difference.
+- GET /opening-balances/{id} with the member's bearer JWT to review only their
+  own figures, cutoff, versions and confirmation state. A foreign fund or batch
+  gives generic 404. No member selector is accepted for confirmation.
+- POST /opening-balances/{id}/confirm with the two reviewed versions. Each active
+  member, including the Admin, confirms their own row. No proxy or automatic
+  offline consent. A stale version or nonzero difference gives 409. A successful
+  edit clears current confirmations and preserves previous receipts and figures.
+  Every current membership must confirm again before sealing.
+- For both writes, generate one UUID Idempotency-Key per intent. After a timeout
+  the outcome is unknown. Retry the same request and key for the original receipt.
+  Reusing the key with a changed request returns 409 KEY_CONFLICT. Refresh the
+  current review after replay because a receipt can describe an older version.
+
+### Reconciliation and verification
+
+Paise use decimal strings. Net income equals received income less expenses and
+must equal signed member shares plus signed undistributed residual. Net assets
+include contributions, unused advances and net income once. Unpaid dues add no
+assets. Difference equals cash plus outstanding loan principal less net assets.
+Invalid components return 422. An imbalanced draft remains editable.
+
+| API checkpoint | Account cash | Principal | Journal delta | Residual |
+| --- | ---: | ---: | ---: | ---: |
+| Draft with difference -1 | 0 | 0 | 0 | 0 |
+| Corrected and confirmed | 0 | 0 | 0 | 0 |
+| Sealed | 400000 | 600000 | 1000000 | 0 |
+| Retried seal | 400000 | 600000 | 0 | 0 |
+| Separate residual case after seal | 400001 | 600000 | 1000001 | 1 |
+
+No new charges, reserves, settlements or payment allocations. The entry stores
+historical advances and dues as opening figures. Migration to operational loans
+and charges is outside this slice. Apply Liquibase omkar:b1-o3-01 after B1-O2.
+Use forward changesets for corrections and retain sealed history.
+
+Run `python contracts/check.py --bru` and
+`./mvnw.cmd -o -f services/financial-service/pom.xml verify` with Docker and a warm
+Maven cache. Check T12 retries, T20 imbalance and competing writes, T23 member
+privacy and cross-fund denial. Bruno uses independent synthetic snapshots.
+Financial tests use PostgreSQL 17, signed fixture JWTs and a Fund HTTP double
+with a fixed Setup roster. Real Setup access, roster permits, gateway, Android
+and activation remain pending. No lifecycle changes in this PR.

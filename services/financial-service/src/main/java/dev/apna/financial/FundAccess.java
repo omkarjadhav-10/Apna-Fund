@@ -35,8 +35,12 @@ class FundAccess {
         return lookup(fund, principal, date, "LIVE");
     }
 
+    Snapshot setupMember(UUID fund, Jwt principal, LocalDate date) {
+        return lookup(fund, principal, date, "SETUP");
+    }
+
     Snapshot setupAdmin(UUID fund, Jwt principal, LocalDate date) {
-        Snapshot access = lookup(fund, principal, date, "SETUP");
+        Snapshot access = setupMember(fund, principal, date);
         if (!"ADMIN".equals(access.role()))
             throw new Problem(403, "FORBIDDEN", "Setup Admin required.");
         return access;

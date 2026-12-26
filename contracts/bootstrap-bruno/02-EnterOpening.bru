@@ -1,0 +1,66 @@
+meta {
+  name: EnterOpening
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{bootstrapUrl}}/api/v1/funds/00000000-0000-0000-0000-000000000201/opening-balances
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+headers {
+  Idempotency-Key: 00000000-0000-0000-0000-000000000221
+}
+
+body:json {
+  {
+    "openingBatchId": "00000000-0000-0000-0000-000000000203",
+    "batchVersion": 1,
+    "rosterVersion": 1,
+    "cutoff": "2026-12-09",
+    "cashPaise": "400000",
+    "incomePaise": "12000",
+    "expensesPaise": "2000",
+    "residualPaise": "0",
+    "members": [
+      {
+        "membershipId": "00000000-0000-0000-0000-000000000012",
+        "joinedOn": "2026-01-01",
+        "contributionsPaise": "490000",
+        "incomeSharePaise": "5000",
+        "advancePaise": "10000",
+        "unpaidDuesPaise": "2000",
+        "loans": [
+          {
+            "loanId": "00000000-0000-0000-0000-000000000231",
+            "outstandingPaise": "600000",
+            "interestRateBps": 125,
+            "dueDate": "2027-03-01"
+          }
+        ]
+      },
+      {
+        "membershipId": "00000000-0000-0000-0000-000000000013",
+        "joinedOn": "2026-01-01",
+        "contributionsPaise": "490000",
+        "incomeSharePaise": "5000",
+        "advancePaise": "0",
+        "unpaidDuesPaise": "0",
+        "loans": []
+      }
+    ]
+  }
+}
+
+tests {
+  test("EnterOpening", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().differencePaise).to.equal("0");
+  });
+}

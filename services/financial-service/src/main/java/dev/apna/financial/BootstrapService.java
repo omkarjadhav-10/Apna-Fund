@@ -3,6 +3,7 @@ package dev.apna.financial;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.*;
 import java.util.HashSet;
 import java.util.UUID;
@@ -59,7 +60,122 @@ class BootstrapService {
         return result;
     }
 
-    private record Batch(long version, long roster, LocalDate cutoff, long cash, long principal, long net) {}
+    private record Batch(long version, long roster, LocalDate cutoff, long cash, long principal, long net,
+                         LocalDate start, long residual, boolean sealed) {
+        void requireOpen() {
+            if (sealed) throw conflict("ALREADY_SEALED");
+        }
+
+        void requireCurrent(JsonNode body, FundAccess.Snapshot member) {
+            if (version != body.get("batchVersion").longValue() || roster != member.rosterVersion()
+                    || roster != body.get("rosterVersion").longValue()) throw conflict("STALE_VERSION");
+            if (net - cash != principal) throw conflict("UNBALANCED");
+        }
+    }
+
+    private Batch current(UUID fund, UUID batch) {
+        var rows = db.query("""
+            SELECT version, roster_version, cutoff, cash, principal, declared_net, start_date, residual,
+                EXISTS (SELECT FROM opening_seals WHERE fund_id=b.fund_id)
+            FROM opening_batches b WHERE fund_id=? AND id=?
+            """, (rs, i) -> new Batch(rs.getLong(1), rs.getLong(2), rs.getObject(3, LocalDate.class),
+                rs.getLong(4), rs.getLong(5), rs.getLong(6), rs.getObject(7, LocalDate.class),
+                rs.getLong(8), rs.getBoolean(9)), fund, batch);
+        if (rows.isEmpty()) throw Problem.missing();
+        return rows.getFirst();
+    }
+
+    private ObjectNode target(UUID batch, long version, long roster) {
+        return json.createObjectNode().put("openingBatchId", batch.toString())
+            .put("batchVersion", version).put("rosterVersion", roster);
+    }
+
+    @Transactional
+    public JsonNode enter(UUID fund, UUID actor, UUID key, JsonNode body, FundAccess.Snapshot admin, OpeningEntry entry) {
+        lock(fund);
+        var intent = new Intent(fund, actor, key, "EnterOpening", digest(body));
+        var replay = replay(intent);
+        if (replay != null) return replay;
+        UUID batch = entry.batch();
+        var b = current(fund, batch);
+        b.requireOpen();
+        if (b.version() != entry.version() || entry.roster() != admin.rosterVersion()
+                || entry.roster() < b.roster()) throw conflict("STALE_VERSION");
+        if (entry.earliestJoin().isBefore(b.start()) || !entry.members().keySet().equals(admin.effectiveRoster()))
+            throw SetupFields.invalid();
+
+        long version = b.version() + 1;
+        var result = target(batch, version, entry.roster())
+            .put("outstandingPrincipalPaise", Long.toString(entry.principal()))
+            .put("declaredNetPaise", Long.toString(entry.net()))
+            .put("differencePaise", Long.toString(entry.difference()));
+        UUID operation = completeOperation(intent, 200, result);
+        db.update("""
+            INSERT INTO opening_revisions(fund_id,batch_id,version,roster_version,operation_id,
+                cutoff,cash,income,expenses,residual) VALUES (?,?,?,?,?,?,?,?,?,?)
+            """, fund, batch, version, entry.roster(), operation, entry.cutoff(), entry.cash(),
+            entry.income(), entry.expenses(), entry.residual());
+        db.batchUpdate("""
+            INSERT INTO opening_members(fund_id,batch_id,batch_version,membership_id,figures)
+            VALUES (?,?,?,?,?::jsonb)
+            """, entry.members().entrySet(), 100, (ps, row) -> {
+                ps.setObject(1, fund);
+                ps.setObject(2, batch);
+                ps.setLong(3, version);
+                ps.setObject(4, row.getKey());
+                ps.setString(5, row.getValue().toString());
+            });
+        db.update("DELETE FROM opening_confirmations WHERE fund_id=? AND batch_id=?", fund, batch);
+        db.update("""
+            UPDATE opening_batches SET version=?, roster_version=?, cutoff=?, cash=?, principal=?,
+                declared_net=?, residual=? WHERE fund_id=? AND id=?
+            """, version, entry.roster(), entry.cutoff(), entry.cash(), entry.principal(), entry.net(),
+            entry.residual(), fund, batch);
+        return result;
+    }
+
+    public JsonNode review(UUID fund, UUID batch, FundAccess.Snapshot member) {
+        // One statement reads a consistent revision and only the caller's row.
+        var rows = db.query("""
+            SELECT b.version, b.roster_version, b.cutoff, m.figures, c.membership_id IS NOT NULL
+            FROM opening_batches b JOIN opening_members m
+              ON (m.fund_id,m.batch_id,m.batch_version)=(b.fund_id,b.id,b.version)
+            LEFT JOIN opening_confirmations c
+              ON (c.fund_id,c.batch_id,c.batch_version,c.membership_id)
+               = (m.fund_id,m.batch_id,m.batch_version,m.membership_id)
+            WHERE b.fund_id=? AND b.id=? AND m.membership_id=?
+            """, (rs, i) -> {
+                if (rs.getLong(2) != member.rosterVersion()) throw conflict("STALE_VERSION");
+                var result = target(batch, rs.getLong(1), rs.getLong(2))
+                    .put("cutoff", rs.getString(3)).put("confirmed", rs.getBoolean(5));
+                result.set("member", parseStored(rs.getString(4)));
+                return result;
+            }, fund, batch, member.membershipId());
+        if (rows.isEmpty()) throw Problem.missing();
+        return rows.getFirst();
+    }
+
+    @Transactional
+    public JsonNode confirm(UUID fund, UUID batch, UUID actor, UUID key, JsonNode body, FundAccess.Snapshot member) {
+        lock(fund);
+        UUID membership = member.membershipId();
+        var intent = new Intent(fund, actor, key, "ConfirmOpening/" + batch + "/" + membership, digest(body));
+        var replay = replay(intent);
+        if (replay != null) return replay;
+        var b = current(fund, batch);
+        b.requireOpen();
+        b.requireCurrent(body, member);
+        var mine = review(fund, batch, member);
+        if (mine.get("confirmed").booleanValue()) throw conflict("ALREADY_CONFIRMED");
+        db.update("""
+            INSERT INTO opening_confirmations(fund_id,batch_id,batch_version,roster_version,membership_id)
+            VALUES (?,?,?,?,?)
+            """, fund, batch, b.version(), b.roster(), membership);
+        var result = target(batch, b.version(), b.roster())
+            .put("membershipId", membership.toString()).put("confirmed", true);
+        completeOperation(intent, 200, result);
+        return result;
+    }
 
     @Transactional
     public JsonNode seal(UUID fund, UUID batch, UUID actor, UUID key, JsonNode body, FundAccess.Snapshot admin) {
@@ -67,18 +183,9 @@ class BootstrapService {
         var intent = new Intent(fund, actor, key, "SealOpening/" + batch, digest(body));
         var replay = replay(intent);
         if (replay != null) return replay;
-        var rows = db.query("""
-            SELECT version, roster_version, cutoff, cash, principal, declared_net
-            FROM opening_batches WHERE fund_id=? AND id=?
-            """, (rs, i) -> new Batch(rs.getLong(1), rs.getLong(2), rs.getObject(3, LocalDate.class),
-                rs.getLong(4), rs.getLong(5), rs.getLong(6)), fund, batch);
-        if (rows.isEmpty()) throw Problem.missing();
-        var b = rows.getFirst();
-        if (db.queryForObject("SELECT EXISTS (SELECT FROM opening_seals WHERE fund_id=?)", Boolean.class, fund))
-            throw conflict("ALREADY_SEALED");
-        if (b.version() != body.get("batchVersion").longValue() || b.roster() != admin.rosterVersion()
-                || b.roster() != body.get("rosterVersion").longValue()) throw conflict("STALE_VERSION");
-        if (b.net() - b.cash() != b.principal()) throw conflict("UNBALANCED");
+        var b = current(fund, batch);
+        b.requireOpen();
+        b.requireCurrent(body, admin);
         var confirmed = db.queryForList("""
             SELECT membership_id FROM opening_confirmations
             WHERE fund_id=? AND batch_id=? AND batch_version=? AND roster_version=?
@@ -89,11 +196,11 @@ class BootstrapService {
 
         UUID seal = UUID.randomUUID();
         int changed = db.update("""
-            UPDATE fund_accounts SET opening_net=?, cash=?, outstanding_principal=?, version=version+1
+            UPDATE fund_accounts SET opening_net=?, cash=?, outstanding_principal=?, residual=?, version=version+1
             WHERE fund_id=? AND version=0 AND opening_net=0 AND cash=0 AND outstanding_principal=0
                 AND reserved=0 AND waiting_exits=0 AND residual=0
                 AND NOT EXISTS (SELECT FROM ledger_entries WHERE fund_id=?)
-            """, b.net(), b.cash(), b.principal(), fund, fund);
+            """, b.net(), b.cash(), b.principal(), b.residual(), fund, fund);
         if (changed != 1) throw conflict("UNBALANCED");
         db.update("""
             INSERT INTO opening_seals(fund_id, id, batch_id, batch_version, roster_version, cutoff, sealed_at, opening_net)
@@ -145,13 +252,17 @@ class BootstrapService {
                 if (!intent.actor().equals(rs.getObject(1)) || !intent.route().equals(rs.getString(2))
                         || !intent.digest().equals(rs.getString(3)) || !"COMPLETED".equals(rs.getString(4)))
                     throw conflict("KEY_CONFLICT");
-                try {
-                    return json.readTree(rs.getString(5));
-                } catch (JsonProcessingException e) {
-                    throw Problem.unavailable();
-                }
+                return parseStored(rs.getString(5));
             }, intent.fund(), intent.key());
         return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private JsonNode parseStored(String value) {
+        try {
+            return json.readTree(value);
+        } catch (JsonProcessingException e) {
+            throw Problem.unavailable();
+        }
     }
 
     private UUID completeOperation(Intent intent, int status, JsonNode result) {

@@ -1,0 +1,22 @@
+meta {
+  name: ReviewOpening
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{bootstrapUrl}}/api/v1/funds/00000000-0000-0000-0000-000000000201/opening-balances/00000000-0000-0000-0000-000000000203
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{memberToken}}
+}
+
+tests {
+  test("ReviewOpening", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().member.membershipId).to.equal("00000000-0000-0000-0000-000000000012");
+  });
+}

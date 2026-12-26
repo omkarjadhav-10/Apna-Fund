@@ -1,4 +1,4 @@
-"""Synthetic B1-O1 exchanges. Each scenario starts from its stated snapshot."""
+"""Synthetic B1 Financial exchanges. Each scenario starts from its stated snapshot."""
 import json
 from http.client import HTTPConnection
 
@@ -29,7 +29,7 @@ def fixtures(ops, paths, example, check, seed):
     cases = {}
 
     def add(name, status, *, body=None, token="bootstrapServiceToken", fund=None, batch=None,
-            error=None, key=None):
+            error=None, key=None, result=None):
         method, path = paths[name]
         path = path.format(fundId=fund or receipt["fundId"], id=batch or receipt["openingBatchId"],
                            sealId=receipt["sealId"])
@@ -42,7 +42,8 @@ def fixtures(ops, paths, example, check, seed):
             assert header["name"] == "Idempotency-Key"
             key = key or header["example"]
             check(header["schema"], key)
-        result = example(name, status)
+        if result is None:
+            result = example(name, status)
         if error:
             result = dict(result, code=error, message="Refresh the opening check.")
         schema = ops[name]["responses"][str(status)]["content"]["application/json"]["schema"]
@@ -57,6 +58,21 @@ def fixtures(ops, paths, example, check, seed):
     add(bootstrap, 422, key=fixture_id(308),
         body=dict(setup, contributionPeriods=list(reversed(setup["contributionPeriods"]))))
     add(bootstrap, 503, fund=fixture_id(212))
+    entry = request("EnterOpening")
+    assert entry["openingBatchId"] == created["openingBatchId"]
+    assert example("ReviewOpening")["member"] == entry["members"][0]
+    assert example("ConfirmOpening")["membershipId"] == entry["members"][0]["membershipId"]
+    assert request("ConfirmOpening") == request(seal)
+    assert example("EnterOpening")["batchVersion"] == entry["batchVersion"] + 1 == receipt["batchVersion"]
+    add("EnterOpening", 200, token="adminToken")
+    add("EnterOpening", 403, token="memberToken")
+    add("ReviewOpening", 200, token="memberToken")
+    add("ReviewOpening", 404, token="outsiderToken")
+    add("ConfirmOpening", 200, token="memberToken")
+    add("ConfirmOpening", 200, token="adminToken", key=fixture_id(223),
+        result=dict(example("ConfirmOpening"), membershipId=fixture_id(13)))
+    add("ConfirmOpening", 409, token="memberToken", key=fixture_id(224),
+        body=dict(request("ConfirmOpening"), batchVersion=1), error="STALE_VERSION")
     add(seal, 200, token="adminToken")
     add(seal, 403, token="memberToken")
     add(seal, 404, token="outsiderToken")
