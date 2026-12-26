@@ -17,5 +17,8 @@ auth:bearer {
 tests {
   test("Review returns 200", function () {
     expect(res.getStatus()).to.equal(200);
+    const payment = res.getBody().items.find(item => item.id === bru.getVar("paymentId"));
+    expect(payment).to.include({status: "SUBMITTED", amountPaise: "70000"});
+    expect(payment.upiRef).to.equal(bru.getEnvVar("reference"));
   });
 }

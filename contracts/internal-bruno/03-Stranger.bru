@@ -1,0 +1,28 @@
+meta {
+  name: Stranger
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{fundUrl}}/funds/{{fundId}}/access?actorId={{outsiderId}}&on={{paidOn}}
+  body: none
+  auth: bearer
+}
+
+params:query {
+  actorId: {{outsiderId}}
+  on: {{paidOn}}
+}
+
+auth:bearer {
+  token: {{serviceToken}}
+}
+
+tests {
+  test("Stranger returns 404", function () {
+    expect(res.getStatus()).to.equal(404);
+    const body = res.getBody();
+    expect(body.code).to.equal("NOT_FOUND");
+  });
+}
