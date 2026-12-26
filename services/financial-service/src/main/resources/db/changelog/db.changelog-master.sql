@@ -104,3 +104,28 @@ INSERT INTO fund_accounts (fund_id) VALUES ('00000000-0000-0000-0000-00000000000
 INSERT INTO charges (fund_id, membership_id, type, cycle_month, charge_date, amount)
 VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000012',
         'CONTRIBUTION', DATE '2026-12-01', DATE '2026-12-01', 70000);
+
+--changeset omkar:o3-01 dbms:postgresql
+CREATE TABLE payments (
+    id uuid PRIMARY KEY,
+    fund_id uuid NOT NULL REFERENCES fund_accounts(fund_id),
+    membership_id uuid NOT NULL,
+    purpose text NOT NULL CHECK (purpose = 'DUES'),
+    method text NOT NULL CHECK (method = 'UPI'),
+    amount bigint NOT NULL CHECK (amount > 0),
+    upi_ref text NOT NULL CHECK (btrim(upi_ref) <> ''),
+    paid_on date NOT NULL,
+    status text NOT NULL DEFAULT 'SUBMITTED'
+        CHECK (status IN ('SUBMITTED','CONFIRMED','REJECTED','DISPUTED','REVERSED')),
+    recorded_by uuid NOT NULL,
+    idempotency_key uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (fund_id, id),
+    UNIQUE (fund_id, idempotency_key),
+    FOREIGN KEY (fund_id, idempotency_key) REFERENCES operations(fund_id, idempotency_key)
+);
+CREATE UNIQUE INDEX payments_active_reference ON payments (fund_id, upi_ref) WHERE status <> 'REJECTED';
+CREATE INDEX payments_review ON payments (fund_id, status, created_at);
+GRANT SELECT ON payments TO financial_runtime;
+GRANT INSERT (id, fund_id, membership_id, purpose, method, amount, upi_ref, paid_on,
+              recorded_by, idempotency_key) ON payments TO financial_runtime;
