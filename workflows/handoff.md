@@ -245,3 +245,15 @@ privacy and cross-fund denial. Bruno uses independent synthetic snapshots.
 Financial tests use PostgreSQL 17, signed fixture JWTs and a Fund HTTP double
 with a fixed Setup roster. Real Setup access, roster permits, gateway, Android
 and activation remain pending. No lifecycle changes in this PR.
+
+## B1-M1: Add Android Google sign-in and private profile
+
+P01 · Sign in (5:200), My Funds (5:131), Profile (5:76). B1-M1 only.
+
+- Connect Android Google sign-in to the existing verified Identity exchange. Keep synthetic sign-in behind local configuration and the development build.
+- Persist the display name on sign-in and return the authenticated user's own profile through GET /api/v1/me. My Funds loads memberships separately and clears profile state at sign-out.
+- Add the versioned contract, local smoke test, Bruno example and setup notes in apps/mobile/README.md.
+
+Verified with Java 21 and Node 22. Maven verify passed (5 gateway and 2 Identity tests), TypeScript, 11 Node tests, 10 Jest tests and Android bundle export passed. Local HTTPS and Bruno passed on the upgraded PostgreSQL database. Two users remained isolated, repeat sign-in preserved identity, and invalid credentials were rejected. No financial writes. The opt-in M7 payment demo was skipped.
+
+The native account picker and Google claims were simulated in tests. Live Google sign-in needs the public Web client ID and a registered Android signing certificate. A native device build and fresh database installation were not tested for this PR.
