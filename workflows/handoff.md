@@ -79,6 +79,12 @@ Mangesh / Omkar · P05 and P06 [Approvals 5:296](https://www.figma.com/design/W7
 
 On an isolated local O4 Compose stack with O1 seed data, set NODE_EXTRA_CA_CERTS to the gateway PEM and run node --experimental-strip-types scripts/check-review.mjs from apps/mobile. It leaves one synthetic pending payment. T11 passed through HTTPS. An identical retry returned the same result, a changed amount returned 409, member self-confirmation returned 403, and Admin loaded the pending reference. Opening and closing cash and journal delta were zero, member dues 70000 paise. TypeScript and five mobile tests passed. Local Google fixtures. No migration. T12 confirmation follows in M7.
 
+## M7: Verify two-session confirmation and document Android demo steps
+
+Mangesh / Omkar · P05 [Submitted 3:173](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=3-173), P06 [Ledger 4:431](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=4-431). Follow docs/LOCAL_SETUP.md M7 with the O1 synthetic seed and local identities. Node runs two separate mobile client sessions. Bruno performed review and confirmation as allowed by the week-one fallback. Two simultaneous Android devices and O5/O6 screen integration remain unverified.
+
+T11 and T12 passed against local HTTPS and PostgreSQL 17. Four Bruno requests passed. Self-confirmation returned 403, conflicting payload 409 and foreign replay 404. Cash rose from zero to 70000 paise, principal stayed zero, dues fell to zero and both sessions saw one contribution. After the four-service restart, cold requests encountered 503 and a timeout. Fund checks then passed and fresh sessions read the same ledger ID 2267e40a-28a1-4eaf-8ae3-d22aa5fe28e9. No schema changes. Preserve the O1 keys for replay.
+
 ## O5 · Home, Pay and pending review · feat/O5-home-pay-review
 
 Omkar owns home and payments. Mangesh reviews the selected-fund integration. App.tsx changes one import to replace the placeholder. M5 supplies the client and session boundary. M6 supplies review permissions. P04 [Home 3:15](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=3-15) and P05 Pay, Reference, Submitted, Payments and [Verify payment 5:328](https://www.figma.com/design/W7vAVtwmUEeH2OsNG1w6Zk/Apna-Fund?node-id=5-328) use the week-one dashboard and payments routes. No contract or migration changes.
