@@ -63,6 +63,7 @@ class SubmissionTest {
                                  "/docker-entrypoint-initdb.d/10-services.sh")
         .withExposedPorts(5432)
         .waitingFor(Wait.forLogMessage(".*database system is ready to accept connections.*", 2));
+    static final String JOBS = UUID.randomUUID().toString();
     static final String INBOUND = UUID.randomUUID().toString();
     static volatile boolean setupIsLive;
     static final AtomicInteger accessStatus = new AtomicInteger(200);
@@ -145,6 +146,7 @@ class SubmissionTest {
         props.add("spring.liquibase.password", () -> PASSWORD);
         props.add("fund.url", () -> "http://127.0.0.1:" + fund.getAddress().getPort());
         props.add("financial.bootstrap-token", () -> INBOUND);
+        props.add("financial.jobs-token", () -> JOBS);
         props.add("fund.token", () -> SERVICE);
     }
 
@@ -181,6 +183,9 @@ class SubmissionTest {
 
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate db;
+    @Autowired Submissions submissions;
+    @Autowired Confirmations confirmations;
+    @Autowired PaymentQueries paymentQueries;
 
     ResponseEntity<JsonNode> submit(String token, String key, String amount) {
         return post(token, key, Map.of("amountPaise", amount));
@@ -271,7 +276,7 @@ class SubmissionTest {
         accessStatus.set(200);
         var reset = PG.execInContainer("psql", "-U", "financial_migration", "-d", "financial_db",
             "-v", "ON_ERROR_STOP=1", "-c", """
-            TRUNCATE operations, opening_batches, fund_rules CASCADE;
+            TRUNCATE operations, opening_batches, fund_rules, deferred_penalties CASCADE;
             DELETE FROM charges WHERE fund_id <> '00000000-0000-0000-0000-000000000001';
             DELETE FROM fund_accounts WHERE fund_id <> '00000000-0000-0000-0000-000000000001';
             UPDATE fund_accounts SET cash=0, version=0;
@@ -1173,5 +1178,171 @@ class SubmissionTest {
         assertThat(bootstrap(id, key, input, INBOUND, ADMIN).getStatusCode().value()).isEqualTo(422);
         assertThat(db.queryForObject("select count(*) from fund_accounts where fund_id=?", Integer.class, id))
             .isZero();
+    }
+
+    private ResponseEntity<JsonNode> financialDay(UUID id, String date, long roster, String token) {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        return http.postForEntity("/internal/v1/funds/" + id + "/daily-jobs/" + date,
+            new HttpEntity<>(Map.of("rosterVersion", roster), headers), JsonNode.class);
+    }
+
+    private UUID dailyFund(boolean withLoan) throws Exception {
+        return dailyFund(withLoan, null);
+    }
+
+    private UUID dailyFund(boolean withLoan, String cap) throws Exception {
+        UUID id = UUID.randomUUID();
+        var setup = (ObjectNode) setupRequest();
+        ((ObjectNode) setup.get("rules")).put("deadlineDay", 1).put("graceDays", 0)
+            .put("monthlyPenaltyCapPaise", cap);
+        String batch = ok(bootstrap(id, UUID.randomUUID(), setup, INBOUND, ADMIN)).get("openingBatchId").asText();
+        var entry = opening(batch, 1).put("cutoff", "2026-11-30");
+        if (!withLoan) {
+            entry.put("cashPaise", "1000000");
+            ((ObjectNode) entry.at("/members/0")).putArray("loans");
+        }
+        ok(openingRequest(id, "", ADMIN, UUID.randomUUID(), entry));
+        for (String token : List.of(MEMBER, ADMIN))
+            ok(agree(id, batch, token, UUID.randomUUID(), 2));
+        ok(seal(id, batch, UUID.randomUUID(), ADMIN, 2));
+        return id;
+    }
+
+    private com.sun.net.httpserver.HttpContext dailyRoster(UUID id) {
+        return fund.createContext("/internal/v1/funds/" + id + "/daily-roster", exchange -> {
+            String on = exchange.getRequestURI().getQuery().substring(3);
+            var roster = Map.of("fundStatus", "LIVE", "on", on, "firstFinancialDate", "2026-12-01",
+                "rosterVersion", 7, "effectiveRoster", List.of(
+                    "00000000-0000-0000-0000-000000000012", "00000000-0000-0000-0000-000000000013"));
+            byte[] payload = JSON.writeValueAsBytes(roster);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(accessStatus.get(), payload.length);
+            exchange.getResponseBody().write(payload);
+            exchange.close();
+        });
+    }
+
+    @Test
+    void dailyJobReplaysAndPostsMonthlyInterestAndContributionsOnce() throws Exception {
+        UUID id = dailyFund(true);
+        var roster = dailyRoster(id);
+        try {
+            assertThat(financialDay(id, "2026-12-01", 7, INBOUND).getStatusCode().value()).isEqualTo(401);
+            assertThat(financialDay(id, "2026-12-01", 7, ADMIN).getStatusCode().value()).isEqualTo(401);
+            assertThat(financialDay(id, "2026-12-02", 7, JOBS).getBody().path("code").asText())
+                .isEqualTo("PREDECESSOR_PENDING");
+            assertThat(financialDay(id, "2026-12-01", 6, JOBS).getBody().path("code").asText())
+                .isEqualTo("STALE_VERSION");
+            accessStatus.set(503);
+            assertThat(financialDay(id, "2026-12-01", 7, JOBS).getStatusCode().value()).isEqualTo(503);
+            accessStatus.set(200);
+            try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+                var first = workers.submit(() -> financialDay(id, "2026-12-01", 7, JOBS));
+                var second = ok(financialDay(id, "2026-12-01", 7, JOBS));
+                assertThat(ok(first.get())).isEqualTo(second);
+                assertThat(second.path("contributionsCreated").asInt()).isEqualTo(2);
+                assertThat(second.path("interestCreated").asInt()).isOne();
+                assertThat(ok(financialDay(id, "2026-12-01", 7, JOBS))).isEqualTo(second);
+            }
+            assertThat(financialDay(id, "2026-12-01", 8, JOBS).getBody().path("code").asText())
+                .isEqualTo("KEY_CONFLICT");
+            assertThat(db.queryForList("select amount from charges where fund_id=? order by amount", Long.class, id))
+                .containsExactly(7500L, 70000L, 70000L);
+            assertThat(db.queryForObject("select count(*) from job_runs where fund_id=?", Integer.class, id)).isOne();
+            assertThat(db.queryForObject("select cash from fund_accounts where fund_id=?", Long.class, id))
+                .isEqualTo(400000L);
+
+            db.update("update fund_accounts set cash=cash+1 where fund_id=?", id);
+            assertThat(financialDay(id, "2026-12-02", 7, JOBS).getBody().path("code").asText())
+                .isEqualTo("UNBALANCED");
+            assertThat(db.queryForObject("select count(*) from charges where fund_id=?", Integer.class, id))
+                .isEqualTo(3);
+            db.update("update fund_accounts set cash=cash-1 where fund_id=?", id);
+            assertThat(ok(financialDay(id, "2026-12-02", 7, JOBS)).path("penaltiesCreated").asInt()).isEqualTo(2);
+        } finally {
+            fund.removeContext(roster);
+        }
+    }
+
+    @Test
+    void dailyJobRestoresDeferredDatesAfterPaymentRejection() throws Exception {
+        UUID id = dailyFund(false);
+        var roster = dailyRoster(id);
+        try {
+            ok(financialDay(id, "2026-12-01", 7, JOBS));
+            // Submit through the existing Financial writer with a dated Fund snapshot.
+            UUID actor = UUID.fromString(value("memberId"));
+            UUID member = UUID.fromString("00000000-0000-0000-0000-000000000012");
+            var snapshot = new FundAccess.Snapshot(member, "MEMBER", "ACTIVE", "LIVE", 7, java.util.Set.of(member));
+            var pending = submissions.record(id, actor, snapshot, UUID.randomUUID(), 75000, "daily-fixture",
+                LocalDate.parse("2026-12-02"));
+            assertThat(ok(financialDay(id, "2026-12-02", 7, JOBS)).path("penaltiesCreated").asInt()).isEqualTo(2);
+            var receipt = ok(financialDay(id, "2026-12-03", 7, JOBS));
+            assertThat(receipt.path("penaltiesCreated").asInt()).isOne();
+            assertThat(db.queryForObject("select count(*) from deferred_penalties where fund_id=?",
+                Integer.class, id)).isOne();
+            fixtureSql("UPDATE payments SET status='REJECTED' WHERE id='" + pending.id() + "'");
+            assertThat(ok(financialDay(id, "2026-12-04", 7, JOBS)).path("penaltiesCreated").asInt()).isEqualTo(3);
+            assertThat(ok(financialDay(id, "2026-12-03", 7, JOBS))).isEqualTo(receipt);
+            assertThat(db.queryForList("""
+                SELECT charge_date FROM charges WHERE fund_id=? AND membership_id=? AND type='PENALTY'
+                ORDER BY charge_date
+                """, LocalDate.class, id, member)).containsExactly(LocalDate.parse("2026-12-02"),
+                    LocalDate.parse("2026-12-03"), LocalDate.parse("2026-12-04"));
+        } finally {
+            fund.removeContext(roster);
+        }
+    }
+
+    @Test
+    void dailyJobConvertsHeldAdvanceToContributionWithoutChangingCash() throws Exception {
+        UUID id = dailyFund(false);
+        var roster = dailyRoster(id);
+        UUID member = UUID.fromString("00000000-0000-0000-0000-000000000012");
+        var snapshot = new FundAccess.Snapshot(member, "MEMBER", "ACTIVE", "LIVE", 7, java.util.Set.of(member));
+        try {
+            var pending = submissions.record(id, UUID.fromString(value("memberId")), snapshot, UUID.randomUUID(),
+                10000, "advance-before-cycle", LocalDate.parse("2026-11-30"));
+            confirmations.confirm(id, UUID.fromString(value("adminId")), UUID.randomUUID(),
+                paymentQueries.payment(id, pending.id()));
+            var receipt = ok(financialDay(id, "2026-12-01", 7, JOBS));
+            assertThat(receipt.path("advancesAppliedPaise").asText()).isEqualTo("10000");
+            assertThat(ok(financialDay(id, "2026-12-01", 7, JOBS))).isEqualTo(receipt);
+            assertThat(db.queryForObject("select cash from fund_accounts where fund_id=?", Long.class, id))
+                .isEqualTo(1010000L);
+            assertThat(db.queryForObject("select paid_amount from charges where fund_id=? and membership_id=?",
+                Long.class, id, member)).isEqualTo(10000L);
+            assertThat(db.queryForList("""
+                SELECT entry_type FROM ledger_entries WHERE fund_id=? AND source_type='DAILY_JOB' ORDER BY entry_type
+                """, String.class, id)).containsExactly("ADVANCE_USED", "CONTRIBUTION");
+            var second = submissions.record(id, UUID.fromString(value("memberId")), snapshot, UUID.randomUUID(),
+                60000, "balance-after-advance", LocalDate.parse("2026-12-01"));
+            confirmations.confirm(id, UUID.fromString(value("adminId")), UUID.randomUUID(),
+                paymentQueries.payment(id, second.id()));
+            assertThat(db.queryForObject("select paid_amount from charges where fund_id=? and membership_id=?",
+                Long.class, id, member)).isEqualTo(70000L);
+            assertThat(db.queryForObject("select cash from fund_accounts where fund_id=?", Long.class, id))
+                .isEqualTo(1070000L);
+        } finally {
+            fund.removeContext(roster);
+        }
+    }
+
+    @Test
+    void dailyJobClipsSameMonthPenaltiesToRemainingCap() throws Exception {
+        UUID id = dailyFund(false, "7500");
+        var roster = dailyRoster(id);
+        try {
+            ok(financialDay(id, "2026-12-01", 7, JOBS));
+            assertThat(ok(financialDay(id, "2026-12-02", 7, JOBS)).path("penaltiesCreated").asInt()).isEqualTo(2);
+            assertThat(ok(financialDay(id, "2026-12-03", 7, JOBS)).path("penaltiesCreated").asInt()).isEqualTo(2);
+            assertThat(ok(financialDay(id, "2026-12-04", 7, JOBS)).path("penaltiesCreated").asInt()).isZero();
+            assertThat(db.queryForList("""
+                SELECT sum(amount) FROM charges WHERE fund_id=? AND type='PENALTY' GROUP BY membership_id
+                """, Long.class, id)).containsExactly(7500L, 7500L);
+        } finally {
+            fund.removeContext(roster);
+        }
     }
 }

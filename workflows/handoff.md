@@ -515,3 +515,59 @@ remains unconfirmed. Contract validation passed all three OpenAPI documents,
 28 Financial fixture cases and 23 Bruno requests.
 
 The default suite also passed 27 of 27 with the Fund HTTP double.
+
+## B2-O2 · Financial daily jobs
+
+Omkar · P04 Home and Balances (frames 1 and 6) and P14 effective rules.
+Based on #28. See the [daily jobs contract](../contracts/B2-O1.md).
+
+POST /internal/v1/funds/{fundId}/daily-jobs/{businessDate} takes a
+rosterVersion and a dedicated scheduler bearer configured privately as
+financial.jobs-token. The configured token must differ from the bootstrap
+bearer. The scheduler sends eligible IST dates in order. An identical retry
+returns the stored receipt, and a changed version returns 409. Failed work
+leaves the date retryable. No application timer is installed. The scheduler
+can use this endpoint when the provider dependency is available.
+
+### Fund handoff
+
+New runs read GET /internal/v1/funds/{fundId}/daily-roster?on=YYYY-MM-DD
+with the Financial service bearer and expect fundStatus, firstFinancialDate,
+on, rosterVersion and effectiveRoster membership IDs. firstFinancialDate
+is the stable first eligible IST date, after opening cutoff when applicable.
+An unavailable or malformed snapshot fails before writes. This is the
+proposed Fund-side boundary. Use a dated snapshot with no pending or
+exited memberships included outside their effective intervals. Fund still
+needs to provide it. The Financial test supplies an HTTP double.
+
+### Accounting and limits
+
+| PostgreSQL fixture checkpoint | Cash | Principal | Contribution due | Interest due | Penalty added |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sealed opening | 400000 | 600000 | 0 | 0 | 0 |
+| December 1 run and replay | 400000 | 600000 | 140000 | 7500 | 0 |
+| December 2 runs after rollback fixture is corrected | 400000 | 600000 | 140000 | 7500 | 10000 |
+| Separate advance fixture after December 1 | 1010000 | 0 | 130000 | 0 | 0 |
+
+All figures are paise. Assessment leaves available cash, reserves, exit
+amounts and residual unchanged. Conversion of 10000 paise of existing
+ledger advance creates paired ADVANCE_USED and CONTRIBUTION entries,
+with equal amounts and no cash movement. A later confirmed contribution
+still reconciles. T4 and T17 charge through the actual paid date.
+Covering submissions defer subsequent dates. Rejection allows a later
+run to restore them under the original dates without changing the old
+receipt. T22 checks date ordering, replay, concurrent requests and rollback.
+
+Interest uses outstanding principal and rates from sealed opening loans.
+Operational loan posting and historically dated principal movements need
+the later loan provider. An unexplained principal amount stops the run.
+This slice applies recorded advances to contributions. A run that would
+apply an advance to higher-priority interest or penalty dues stops before
+posting because their receipt shares are unavailable. Imported advance
+figures remain opening history. Same-month penalties stop at the configured cap. Cross-month or deferred
+cap calculations, invalid short-month deadlines and waiver history are
+blocked by the interim policy.
+The catch-up quote and activation are separate tasks.
+
+Run `./mvnw.cmd -o -f services/financial-service/pom.xml verify` with Docker and
+a warm cache and `python contracts/check.py --bru` for the contract doubles.

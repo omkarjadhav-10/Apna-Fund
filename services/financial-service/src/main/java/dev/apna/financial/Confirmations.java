@@ -114,21 +114,14 @@ class Confirmations {
     }
 
     private void reconcile(UUID fund, UUID payment) {
-        // Week one has only opening net, contributions and unused advances.
-        Boolean balanced = db.queryForObject("""
-            SELECT a.cash::numeric + a.outstanding_principal = a.opening_net::numeric +
-                (SELECT coalesce(sum(l.amount),0) FROM ledger_entries l
-                 WHERE l.fund_id=a.fund_id AND NOT l.is_opening
-                   AND l.entry_type IN ('CONTRIBUTION','ADVANCE_IN') AND l.direction='IN')
-              AND NOT EXISTS (SELECT 1 FROM ledger_entries l WHERE l.fund_id=a.fund_id
-                  AND NOT l.is_opening AND (l.entry_type NOT IN ('CONTRIBUTION','ADVANCE_IN') OR l.direction<>'IN'))
-              AND p.amount = (SELECT sum(amount) FROM payment_allocations
-                              WHERE fund_id=a.fund_id AND payment_id=p.id)
+        Boolean allocated = db.queryForObject("""
+            SELECT p.amount = (SELECT sum(amount) FROM payment_allocations
+                              WHERE fund_id=p.fund_id AND payment_id=p.id)
               AND p.amount = (SELECT sum(amount) FROM ledger_entries
-                              WHERE fund_id=a.fund_id AND source_type='PAYMENT' AND source_id=p.id)
-            FROM fund_accounts a JOIN payments p USING (fund_id) WHERE a.fund_id=? AND p.id=?
+                              WHERE fund_id=p.fund_id AND source_type='PAYMENT' AND source_id=p.id)
+            FROM payments p WHERE p.fund_id=? AND p.id=?
             """, Boolean.class, fund, payment);
-        if (!Boolean.TRUE.equals(balanced))
+        if (!Boolean.TRUE.equals(allocated) || !LedgerBalance.reconciles(db, fund))
             throw new Problem(409, "UNBALANCED", "Fund balances do not reconcile. No changes saved.");
     }
 }
