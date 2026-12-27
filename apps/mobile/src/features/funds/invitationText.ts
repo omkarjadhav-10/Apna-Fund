@@ -18,3 +18,13 @@ export const invitations = {
     "422": "Check the email and try again.", "429": "Too many attempts. Try again in a minute.",
   },
 };
+
+export const offline = {
+  title: "Offline members", name: "Member name", add: "Add offline member", added: "Added",
+  hint: "Add someone who doesn’t use the app. They can link a Google account later without losing their records.",
+  empty: "No offline members yet.", linked: "Account linked", link: "Link account",
+  linkHint: "Enter their verified Google email. A new code replaces any previous code for this member.",
+  active: "Active", activeHint: "You can now open your fund from My Funds.",
+  invalid: "Enter a name of up to 100 characters.", conflict: "Check the member list before trying again.",
+  denied: "Reopen My Funds and check your access.",
+};

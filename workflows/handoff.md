@@ -455,3 +455,15 @@ Root Maven verify (11 tests), Financial verify (24 tests), TypeScript, 11 Node t
 The native share sheet and live Google sign-in were not exercised. No physical device, seven-day elapsed-time check, external share or M7 payment demo.
 
 Open regression for review: the optional Financial test with -Db1.liveFund=true ran twice against a disposable PostgreSQL 17 and the updated Fund jar. Three of four tests passed each time. twoFundPaymentKeysReferencesAndAllocationsStayScoped received HTTP 503 on the first a.submit(70000) both times. Root cause unconfirmed. The standard 24-test Financial run preceded the O6 sync at 94f6421. The second live run included O6. Omkar has the reproduction steps.
+
+## B1-M4: Add offline members and link verified accounts in place
+
+P03 · Offline member (7:210), Added (7:790) and Invite (7:195). T12 replay and fund isolation, T19 connectivity and T23 privacy.
+
+Admins can register a member by name without a login, review their status, and issue a verified-email invitation for that specific membership. New records use the Fund business date and start at CATCH_UP_DUE. Linking updates the user ID in place, preserving the membership ID, display name, join date and status. It makes no Financial calls or balance changes. Historical consent, activation and catch-up settlement are separate decisions.
+
+A newer code supersedes the previous one. Role and fund checks protect the list and invitations. Row locks and the existing fund/user uniqueness constraint guard against concurrent redemption and duplicate account claims. See contracts/offline-v1.md and apps/mobile/README.md.
+
+Maven verify, TypeScript, 11 Node tests, 18 standard Jest tests and Android bundle export passed. Local HTTPS on upgraded PostgreSQL covered replay, original ID and date, wrong email and fund, stale code, one-time acceptance, and regular invitations. Bruno verified offline creation replay and ordinary invitation issue and acceptance.
+
+Same-name and duplicate-account checks passed. The second record stayed unlinked after a conflicting account claim. Native device sign-in, imported balances, the opt-in payment demo and the separate Financial suite were not exercised for M4. The live Financial 503 noted in M3 remains a separate follow-up.

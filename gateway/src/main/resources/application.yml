@@ -39,6 +39,11 @@ spring:
               predicates:
                 - Method=GET,POST
                 - Path=/api/v1/funds
+            - id: offline-members
+              uri: ${FUND_URL:https://localhost:8082}
+              predicates:
+                - Method=GET,POST
+                - Path=/api/v1/funds/{fundId}/members/offline
             - id: invitations
               uri: ${FUND_URL:https://localhost:8082}
               predicates:

@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
 import { BackHandler } from "react-native";
 import { InvitationScreen } from "./src/features/funds/InvitationScreen";
-import { invitations } from "./src/features/funds/invitationText";
+import { OfflineMembers } from "./src/features/funds/OfflineMembers";
+import { invitations, offline } from "./src/features/funds/invitationText";
 import { SetupScreen } from "./src/features/funds/SetupScreen";
 import { labels, type Setup } from "./src/features/funds/setup";
 import { FundHome } from "./src/features/home/FundHome";
@@ -19,6 +20,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
   const [token, setToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [showProfile, setShowProfile] = useState(false);
+  const [people, setPeople] = useState<Fund | null>(null);
   const [invite, setInvite] = useState<Fund | "accept" | null>(null);
   const [draft, setDraft] = useState<"new" | Setup | null>(null);
   const [funds, setFunds] = useState<Fund[]>([]);
@@ -93,6 +95,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
   }, [selection]);
 
   async function signOut() {
+    setPeople(null);
     setInvite(null);
     setShowProfile(false);
     setProfile(null);
@@ -147,6 +150,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
           </>}
           {!error && <Button label={labels.create} onPress={() => setDraft("new")} />}
           {!error && <Button secondary label={invitations.accept} onPress={() => setInvite("accept")} />}
+          {people && <OfflineMembers token={token} fund={people} close={() => setPeople(null)} />}
           {invite && <InvitationScreen token={token} fund={invite === "accept" ? undefined : invite}
             close={refresh => {
               setInvite(null);
@@ -169,8 +173,10 @@ export function AppShell({ auth }: { auth: typeof session }) {
                   <Text style={s.name}>{fund.name}</Text>
                   <Text style={s.text}>{en.roles[fund.role]}{fund.setup ? " · " + labels.setup : ""}</Text>
                 </Pressable>
-                {fund.role === "ADMIN" && <Button secondary label={invitations.invite}
-                  onPress={() => setInvite(fund)} />}
+                {fund.role === "ADMIN" && <>
+                  <Button secondary label={invitations.invite} onPress={() => setInvite(fund)} />
+                  <Button secondary label={offline.title} onPress={() => setPeople(fund)} />
+                </>}
               </>}
             </View>
           ))}

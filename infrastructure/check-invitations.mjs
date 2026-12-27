@@ -33,8 +33,9 @@ function bruno(values) {
   const env = new URL(".local/" + randomUUID() + ".bru", root);
   const vars = Object.entries(values).map(([key, value]) => "  " + key + ": " + value);
   writeFileSync(env, ["vars {", ...vars, "}", ""].join("\n"), { flag: "wx", mode: 0o600 });
+  const requests = values.offlineId ? ["OfflineMember.bru"] : ["Invite.bru", "Accept.bru"];
   try {
-    execFileSync(process.execPath, [cli, "run", "Invite.bru", "Accept.bru", "--env-file", fileURLToPath(env)], {
+    execFileSync(process.execPath, [cli, "run", ...requests, "--env-file", fileURLToPath(env)], {
       cwd: new URL("contracts/b1-bruno/", root), stdio: "inherit", timeout: 120000,
     });
   } finally {
@@ -56,38 +57,95 @@ try {
   const invite = "/funds/" + fund.id + "/invitations";
   const data = {email: " Local-Admin@example.invalid ", code: randomUUID()};
   const key = randomUUID();
-  await call("/funds/00000000-0000-0000-0000-000000000001/invitations", owner, data, 403, key);
-  await call(invite, outsider, data, 404, key);
-  const receipt = await call(invite, owner, data, 201, key);
-  assert.deepEqual(await call(invite, owner, data, 201, key), receipt);
-  await call(invite, owner, {...data, email: "changed@example.invalid"}, 409, key);
-  const accept = "/invitations/" + data.code + "/accept";
-  await call(accept, outsider, null, 404, randomUUID());
-  const retry = randomUUID();
-  const [one, two] = await Promise.all([1,2].map(() => call(accept, target, null, 200, retry)));
-  assert.deepEqual(one, two);
-  assert.equal(one.fundId, fund.id);
-  assert.equal(one.status, "CATCH_UP_DUE");
-  await call(accept, target, null, 409, randomUUID());
-  const second = randomUUID();
-  await call(invite, owner, {...data, code: second}, 201, randomUUID());
-  await call("/invitations/" + second + "/accept", target, null, 409, randomUUID());
-  const list = async (token, query = "?includeSetup=true") =>
-    (await call("/funds" + query, token, null, 200, null, "GET")).items.filter(f => f.id === fund.id);
-  assert.deepEqual(await list(target), [{id: fund.id, name: sample.name, role: "MEMBER", status: "CATCH_UP_DUE"}]);
-  assert.deepEqual(await list(target, ""), []);
-  assert.deepEqual(await list(outsider), []);
-  if (process.argv.includes("--bru")) {
-    bruno({ baseUrl: base, issuerToken: owner, recipientToken: target, inviteFund: fund.id,
-      inviteCode: data.code, issueKey: key, acceptKey: retry });
-  }
-  if (process.argv.includes("--limit")) {
-    for (let i = 0; i < 11; i++) {
-      await call("/invitations/" + randomUUID() + "/accept", owner, null, i < 10 ? 404 : 429, randomUUID());
+  if (process.argv.includes("--offline")) {
+    await checkOffline({ fund, owner, outsider, target, invite, data, key });
+  } else {
+    await call("/funds/00000000-0000-0000-0000-000000000001/invitations", owner, data, 403, key);
+    await call(invite, outsider, data, 404, key);
+    const receipt = await call(invite, owner, data, 201, key);
+    assert.deepEqual(await call(invite, owner, data, 201, key), receipt);
+    await call(invite, owner, {...data, email: "changed@example.invalid"}, 409, key);
+    const accept = "/invitations/" + data.code + "/accept";
+    await call(accept, outsider, null, 404, randomUUID());
+    const retry = randomUUID();
+    const [one, two] = await Promise.all([1,2].map(() => call(accept, target, null, 200, retry)));
+    assert.deepEqual(one, two);
+    assert.equal(one.fundId, fund.id);
+    assert.equal(one.status, "CATCH_UP_DUE");
+    await call(accept, target, null, 409, randomUUID());
+    const second = randomUUID();
+    await call(invite, owner, {...data, code: second}, 201, randomUUID());
+    await call("/invitations/" + second + "/accept", target, null, 409, randomUUID());
+    const list = async (token, query = "?includeSetup=true") =>
+      (await call("/funds" + query, token, null, 200, null, "GET")).items.filter(f => f.id === fund.id);
+    assert.deepEqual(await list(target), [{id: fund.id, name: sample.name, role: "MEMBER", status: "CATCH_UP_DUE"}]);
+    assert.deepEqual(await list(target, ""), []);
+    assert.deepEqual(await list(outsider), []);
+    if (process.argv.includes("--bru")) {
+      bruno({ baseUrl: base, issuerToken: owner, recipientToken: target, inviteFund: fund.id,
+        inviteCode: data.code, issueKey: key, acceptKey: retry });
     }
-    console.log("Redemption throttle passed");
+    if (process.argv.includes("--limit")) {
+      for (let i = 0; i < 11; i++) {
+        await call("/invitations/" + randomUUID() + "/accept", owner, null, i < 10 ? 404 : 429, randomUUID());
+      }
+      console.log("Redemption throttle passed");
+    }
+    console.log("Invitation role, verified address, race, replay, duplicate and roster checks passed");
   }
-  console.log("Invitation role, verified address, race, replay, duplicate and roster checks passed");
 } finally {
   for (const refreshToken of sessions) await call("/auth/logout", null, {refreshToken}, 204);
+}
+
+async function checkOffline({ fund, owner, outsider, target, invite, data, key }) {
+  const path = "/funds/" + fund.id + "/members/offline";
+  const addKey = randomUUID();
+  const input = {displayName: " Demo person "};
+  const members = async () => (await call(path, owner, null, 200, null, "GET")).items;
+  await call(path, outsider, input, 404, addKey);
+  await call("/funds/00000000-0000-0000-0000-000000000001/members/offline", owner, input, 403, addKey);
+  await call(path, owner, {displayName: " "}, 422, addKey);
+  const record = await call(path, owner, input, 201, addKey);
+  assert.equal(record.displayName, "Demo person");
+  assert.equal(record.status, "CATCH_UP_DUE");
+  assert.deepEqual(await call(path, owner, input, 201, addKey), record);
+  await call(path, owner, {displayName: "Changed"}, 409, addKey);
+  assert.deepEqual(await members(), [{...record, linked: false}]);
+  const link = { ...data, membershipId: record.id };
+  const secondFund = await call("/funds", owner, {...sample, name: sample.name + " B"}, 201, randomUUID());
+  await call("/funds/" + secondFund.id + "/invitations", owner, link, 404, randomUUID());
+  await call(invite, owner, link, 201, key);
+  const code = randomUUID();
+  const fresh = {...link, code};
+  const issueKey = randomUUID();
+  const receipt = await call(invite, owner, fresh, 201, issueKey);
+  assert.deepEqual(await call(invite, owner, fresh, 201, issueKey), receipt);
+  await call(invite, owner, {code, email: data.email}, 409, issueKey);
+  await call("/invitations/" + link.code + "/accept", target, null, 409, randomUUID());
+  const url = "/invitations/" + code + "/accept";
+  await call(url, outsider, null, 404, randomUUID());
+  const acceptKey = randomUUID();
+  const join = () => call(url, target, null, 200, acceptKey);
+  const results = await Promise.all([join(), join()]);
+  for (const result of results) {
+    assert.equal(result.membershipId, record.id);
+    assert.equal(result.status, record.status);
+    assert.equal(result.fundId, fund.id);
+  }
+  await call(url, target, null, 409, randomUUID());
+  assert.deepEqual(await members(), [{...record, linked: true}]);
+  await call(invite, owner, {...link, code: randomUUID()}, 409, randomUUID());
+  // A second person with the same name must remain separate, even after a duplicate account tries to join.
+  const namesake = await call(path, owner, input, 201, randomUUID());
+  assert.notEqual(namesake.id, record.id);
+  const duplicate = {...fresh, code: randomUUID(), membershipId: namesake.id};
+  await call(invite, owner, duplicate, 201, randomUUID());
+  await call("/invitations/" + duplicate.code + "/accept", target, null, 409, randomUUID());
+  assert.equal((await members()).find(person => person.id === namesake.id).linked, false);
+  const pending = (await call("/funds?includeSetup=true", target, null, 200, null, "GET")).items;
+  assert.equal(pending.filter(f => f.id === fund.id && f.status === record.status).length, 1);
+  if (process.argv.includes("--bru")) {
+    bruno({baseUrl: base, inviteFund: fund.id, issuerToken: owner, addKey, offlineId: record.id});
+  }
+  console.log("Offline add, cross-fund rejection, replacement code, identity and in-place link passed");
 }

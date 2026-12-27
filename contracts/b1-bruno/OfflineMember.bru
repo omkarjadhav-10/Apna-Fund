@@ -1,0 +1,33 @@
+meta {
+  name: Offline member
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/funds/{{inviteFund}}/members/offline
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{issuerToken}}
+}
+
+headers {
+  Idempotency-Key: {{addKey}}
+}
+
+body:json {
+  {
+    "displayName": "Demo person"
+  }
+}
+
+tests {
+  test("Original membership ID on retry", () => {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().id).to.equal(bru.getEnvVar("offlineId"));
+    expect(res.getBody().status).to.equal("CATCH_UP_DUE");
+  });
+}
