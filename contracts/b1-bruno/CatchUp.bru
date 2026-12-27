@@ -1,0 +1,26 @@
+meta {
+  name: Pending member quote after activation
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/funds/{{fundId}}/catch-up?asOf={{asOf}}
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{pendingToken}}
+}
+
+tests {
+  test("Only this linked membership and both contribution periods", () => {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getHeader("cache-control")).to.include("no-store");
+    const quote = res.getBody();
+    expect(quote.membershipId).to.equal(bru.getEnvVar("membershipId"));
+    expect(quote.fundId).to.equal(bru.getEnvVar("fundId"));
+    expect(quote.totalPaise).to.equal("720000");
+    expect(quote.periods.map(p => p.subtotalPaise)).to.deep.equal(["300000", "420000"]);
+  });
+}

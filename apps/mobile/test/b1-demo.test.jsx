@@ -7,6 +7,9 @@ import { device, localFetch } from "./local-transport";
 import { labels as setup } from "../src/features/funds/setup";
 import { opening } from "../src/features/funds/openingText";
 import { invitations, offline } from "../src/features/funds/invitationText";
+import { catchUp } from "../src/features/funds/catchUpText";
+import { indiaDate } from "../src/features/funds/catchUpQuote";
+import { rupees } from "../src/features/funds/client";
 import { en } from "../src/en";
 
 let mockOnline = true;
@@ -73,7 +76,7 @@ demo("B1-M7 separate creator and invitee sessions through activation", async () 
     await b.view.findByText(invitations.joined);
     await b.press(invitations.done);
     await b.view.findByText(name);
-    expect(b.view.queryByRole("button", { name: new RegExp(name) })).toBeNull();
+    expect(b.view.queryByRole("button", { name: new RegExp("^" + name) })).toBeNull();
     await a.press(invitations.done);
     await a.view.findByText(offline.linked);
     await a.press(invitations.done);
@@ -119,7 +122,15 @@ demo("B1-M7 separate creator and invitee sessions through activation", async () 
     await within(root.getByTestId("owner")).findByText(en.test);
     const restored = controls(root, "guest");
     await restored.view.findByText(name);
-    expect(restored.view.queryByRole("button", { name: new RegExp(name) })).toBeNull();
+    expect(restored.view.queryByRole("button", { name: new RegExp("^" + name) })).toBeNull();
+    fireEvent.press(restored.view.getByLabelText(catchUp.view + ", " + name));
+    await restored.view.findByText(catchUp.history);
+    const today = indiaDate();
+    const months = (Number(today.slice(0, 4)) - 2026) * 12 + Number(today.slice(5, 7));
+    // One rate here, so both the period subtotal and total equal the full catch-up.
+    expect(restored.view.getAllByText(rupees(String(months * 70000)))).toHaveLength(2);
+    expect(restored.view.queryByText("Total fund")).toBeNull();
+    await restored.press(catchUp.close);
     await restored.press(en.signOut);
     await restored.view.findByText(en.test);
     expect(guest.cleared()).toBe(true);

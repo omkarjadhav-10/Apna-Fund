@@ -21,6 +21,23 @@ def get(url, headers, context):
 
 
 class Access(unittest.TestCase):
+    def test_catch_up_delegation(self):
+        context = ssl.create_default_context(cafile=".local/fund-service.pem")
+        service = next(line.split("=", 1)[1] for line in Path(".env").read_text().splitlines()
+                       if line.startswith("FUND_SERVICE_TOKEN="))
+        status, tokens = post("google", {"idToken": "local-member"})
+        self.assertEqual(status, 200)
+        try:
+            url = f"https://127.0.0.1:8082/internal/v1/funds/{seed['fundId']}/catch-up-access?actorId="
+            headers = {"Authorization": "Bearer " + service, "X-Actor-Token": tokens["accessToken"]}
+            member = url + seed["memberId"]
+            self.assertEqual(get(member, {"Authorization": headers["Authorization"]}, context)[0], 401)
+            self.assertEqual(get(member, {**headers, "Authorization": "Bearer wrong"}, context)[0], 401)
+            self.assertEqual(get(url + seed["adminId"], headers, context)[0], 401)
+            self.assertEqual(get(member, headers, context)[0], 404)
+        finally:
+            post("logout", {"refreshToken": tokens["refreshToken"]})
+
     def test_access(self):
         context = ssl.create_default_context(cafile=".local/fund-service.pem")
         service = next(line.split("=", 1)[1] for line in Path(".env").read_text().splitlines()

@@ -9,7 +9,7 @@ const setup = JSON.parse(readFileSync(new URL("../contracts/setup-v1.json", impo
 const sessions = [];
 async function call(path, token, expected, body, key, retry = true) {
   const response = await fetch(base + path, {
-    method: body ? "POST" : "GET",
+    method: body || key ? "POST" : "GET",
     headers: {
       "Content-Type": "application/json",
       ...(token && { Authorization: "Bearer " + token }),
@@ -22,7 +22,9 @@ async function call(path, token, expected, body, key, retry = true) {
     await new Promise(resolve => setTimeout(resolve, 2000));
     return call(path, token, expected, body, key, false);
   }
-  assert.equal(response.status, expected, path + " returned " + response.status);
+  assert.equal(response.status, expected, path.replace(/invitations\/.+\/accept/, "invitations/[code]/accept") + " returned " + response.status);
+  if (path.includes("/catch-up?") && expected === 200)
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
   if (response.ok && expected !== 204) return response.json();
 }
 function bruno(values) {
@@ -33,7 +35,7 @@ function bruno(values) {
   const env = new URL(".local/" + randomUUID() + ".bru", root);
   const vars = Object.entries(values).map(([key, value]) => "  " + key + ": " + value);
   writeFileSync(env, ["vars {", ...vars, "}", ""].join("\n"), { flag: "wx", mode: 0o600 });
-  const requests = [values.activationKey ? "GoLive.bru" : "PrepareOpening.bru"];
+  const requests = [values.pendingToken ? "CatchUp.bru" : values.activationKey ? "GoLive.bru" : "PrepareOpening.bru"];
   try {
     execFileSync(process.execPath, [cli, "run", ...requests, "--env-file", fileURLToPath(env)], {
       cwd: new URL("contracts/b1-bruno/", root), stdio: "inherit", timeout: 120000,
@@ -85,7 +87,11 @@ try {
     assert.equal(draft.differencePaise, "0");
     await call(status, other, 404);
     await call(root + "/dashboard", owner, 404);
-    if (suffix === "A" && process.argv.includes("--live")) await activate(root, owner, other, draft);
+    if (suffix === "A" && process.argv.includes("--live")) {
+      const check = process.argv.includes("--catch-up") && await catchUp(root, owner, other, fund.id);
+      await activate(root, owner, other, draft);
+      if (check) await check();
+    }
     console.log("Recovered isolated draft", fund.id, receipt.openingBatchId);
   }
   assert.equal(ids.size, 4);
@@ -142,4 +148,40 @@ async function activate(root, owner, other, draft) {
   assert.equal(dashboard.totalPaise, "1000000");
   await call(root + "/dashboard", other, 404);
   console.log("Verified one opening baseline and replay", result);
+}
+
+async function catchUp(root, owner, other, fundId) {
+  const pending = await login("admin");
+  const code = randomUUID();
+  await call(root + "/invitations", owner, 201, { email: "local-admin@example.invalid", code }, randomUUID());
+  const member = await call("/api/v1/invitations/" + code + "/accept", pending, 200, null, randomUUID());
+  assert.equal(member.status, "CATCH_UP_DUE");
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const quote = root + "/catch-up?asOf=" + today;
+  await call(quote, pending, 404);
+  return async () => {
+    const result = await call(quote, pending, 200);
+    assert.equal(result.fundId, fundId);
+    assert.equal(result.membershipId, member.membershipId);
+    // Fund's local profile records the fixed demo join date. Financial uses the requested IST day.
+    assert.equal(result.joinedOn, "2026-12-10");
+    assert.equal(result.asOf, today);
+    const months = (Number(today.slice(0, 4)) - 2026) * 12 + Number(today.slice(5, 7));
+    assert.equal(result.totalPaise, String(6 * 50000 + (months - 6) * 70000));
+    assert.deepEqual(await call(quote, pending, 200), result);
+    const initial = await call(root + "/catch-up?asOf=" + result.joinedOn, pending, 200);
+    assert.equal(initial.totalPaise, "720000");
+    assert.deepEqual(initial.periods.map(p => p.subtotalPaise), ["300000", "420000"]);
+    if (process.argv.includes("--bru")) bruno({ baseUrl: base + "/api/v1", pendingToken: pending,
+      fundId, membershipId: member.membershipId, asOf: result.joinedOn });
+    await call(quote, owner, 404);
+    await call(quote, other, 404);
+    await call(quote, null, 401);
+    await call(quote + "&asOf=" + today, pending, 422);
+    await call(root + "/catch-up?asOf=2026-11-30", pending, 422);
+    await call("/api/v1/funds/" + randomUUID() + "/catch-up?asOf=" + today, pending, 404);
+    await call(root + "/dashboard", pending, 404);
+    await call("/internal/v1/funds/" + fundId + "/catch-up-access", pending, 404);
+    console.log("Pending-only catch-up", today, result.totalPaise, "paise");
+  };
 }

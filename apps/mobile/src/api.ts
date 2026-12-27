@@ -1,3 +1,4 @@
+import { checkQuote, indiaDate } from "./features/funds/catchUpQuote";
 import type { Setup } from "./features/funds/setup";
 import * as SecureStore from "expo-secure-store";
 import { createSession } from "./features/auth/session";
@@ -168,4 +169,11 @@ export async function writeOpening(token: string, progress: OpeningStatus, actio
     method: "POST", body,
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": key },
   });
+}
+
+export async function readCatchUp(token: string, fundId: string) {
+  const day = indiaDate();
+  const path = "/funds/" + encodeURIComponent(fundId) + "/catch-up?asOf=" + day;
+  const response = await request(path, { headers: { Authorization: "Bearer " + token } });
+  return checkQuote(await response.json(), fundId, day);
 }

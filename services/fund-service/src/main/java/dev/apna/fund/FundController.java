@@ -180,12 +180,38 @@ class FundController {
                 .body(new ErrorBody("OPENING_UNAVAILABLE", "Check opening progress.", UUID.randomUUID()));
     }
 
+    record Pending(UUID fundId, UUID actorId, UUID membershipId, LocalDate joinedOn,
+                   String status, String fundStatus) {}
+
+    private void verifyDelegation(UUID actorId, String auth, String delegated) {
+        if (!MessageDigest.isEqual(serviceBearer, auth.getBytes(StandardCharsets.UTF_8))
+                || !actorId.equals(actor(delegated))) throw new Denied();
+    }
+
+    @GetMapping("/internal/v1/funds/{fundId}/catch-up-access")
+    org.springframework.http.ResponseEntity<Pending> catchUp(@PathVariable UUID fundId,
+            @RequestParam UUID actorId,
+            @RequestHeader(value = "Authorization", defaultValue = "") String auth,
+            @RequestHeader(value = "X-Actor-Token", defaultValue = "") String delegated) {
+        verifyDelegation(actorId, auth, delegated);
+        Pending member = db.sql("""
+                SELECT f.id AS fund_id, m.user_id AS actor_id, m.id AS membership_id,
+                       m.joined_on, m.status, f.status AS fund_status
+                FROM funds f JOIN memberships m ON m.fund_id = f.id
+                WHERE f.id = :fund AND f.status = 'LIVE' AND m.user_id = :actor
+                  AND m.status = 'CATCH_UP_DUE' AND m.active_from IS NULL
+                  AND m.joined_on <= :today AND (m.ended_on IS NULL OR m.ended_on > :today)
+                """).param("fund", fundId).param("actor", actorId).param("today", LocalDate.now(clock))
+                .query(Pending.class).optional().orElseThrow(Missing::new);
+        return org.springframework.http.ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore()).body(member);
+    }
+
     @GetMapping("/internal/v1/funds/{fundId}/access")
     Access access(@PathVariable UUID fundId, @RequestParam UUID actorId, @RequestParam LocalDate on,
                   @RequestHeader(value = "Authorization", defaultValue = "") String auth,
                   @RequestHeader(value = "X-Actor-Token", defaultValue = "") String delegated) {
-        if (!MessageDigest.isEqual(serviceBearer, auth.getBytes(StandardCharsets.UTF_8))
-                || !actorId.equals(actor(delegated))) throw new Denied();
+        verifyDelegation(actorId, auth, delegated);
 
         // Read the actor and the dated roster from the same PostgreSQL snapshot.
         return db.sql("""
