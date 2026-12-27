@@ -103,20 +103,22 @@ def fixtures(ops, paths, example, check, seed):
     return cases
 
 
-def exercise(cases, variables):
+def exercise(cases, variables, url_key="bootstrapUrl"):
     for (method, path, token, key, body), expected in cases.items():
         headers = {"Authorization": "Bearer " + variables[token]}
         if path.endswith("/bootstrap"):
             headers["X-Actor-Token"] = variables["adminToken"]
+        if method == "POST":
+            headers["Content-Type"] = "application/json"
         if key:
-            headers.update({"Idempotency-Key": key, "Content-Type": "application/json"})
+            headers["Idempotency-Key"] = key
         # Repeat successful writes verbatim to check the mock replay contract.
-        for _ in range(2 if key and expected[0] < 300 else 1):
-            connection = HTTPConnection(variables["bootstrapUrl"].removeprefix("http://"), timeout=5)
+        for _ in range(2 if method == "POST" and expected[0] < 300 else 1):
+            connection = HTTPConnection(variables[url_key].removeprefix("http://"), timeout=5)
             try:
-                connection.request(method, path, body if key else None, headers)
+                connection.request(method, path, body if method == "POST" else None, headers)
                 response = connection.getresponse()
                 assert (response.status, json.loads(response.read())) == expected, (method, path)
             finally:
                 connection.close()
-    print("Bootstrap exchanges and replay examples passed")
+    print(url_key, "exchanges and replay examples passed")

@@ -1,0 +1,28 @@
+meta {
+  name: RunFinancialDay
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{jobsUrl}}/internal/v1/funds/00000000-0000-0000-0000-000000000301/daily-jobs/2026-12-01
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{jobToken}}
+}
+
+body:json {
+  {
+    "rosterVersion": 7
+  }
+}
+
+tests {
+  test("RunFinancialDay", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().runId).to.equal("00000000-0000-0000-0000-000000000311");
+  });
+}

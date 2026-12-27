@@ -1,0 +1,22 @@
+meta {
+  name: QuoteUnavailable
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{jobsUrl}}/api/v1/funds/00000000-0000-0000-0000-000000000302/catch-up?asOf=2026-12-20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{pendingToken}}
+}
+
+tests {
+  test("QuoteUnavailable", function () {
+    expect(res.getStatus()).to.equal(503);
+    expect(res.getBody().code).to.equal("UNAVAILABLE");
+  });
+}
