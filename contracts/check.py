@@ -16,6 +16,7 @@ from openapi_schema_validator import OAS30Validator, oas30_format_checker
 from openapi_spec_validator import validate
 
 from bootstrap_fixtures import exercise, fixtures, request_target
+from jobs_fixtures import jobs_fixtures
 
 ROOT = Path(__file__).resolve().parent
 
@@ -31,7 +32,7 @@ def check(schema, body):
 seed = load("seed.json")
 ops = {}
 paths = {}
-for filename in ("week1.json", "internal-v1.json", "financial-bootstrap-v1.json"):
+for filename in ("week1.json", "internal-v1.json", "financial-bootstrap-v1.json", "financial-jobs-v1.json"):
     spec = load(filename)
     validate(spec)
     for path, methods in spec["paths"].items():
@@ -80,7 +81,7 @@ assert set(example("FundAccess", 404)) == {"code", "message", "traceId"}
 
 # Throwaway placeholders for a single local run. Never load real credentials.
 variables = dict(seed)
-for key in ("googleIdToken", "memberToken", "adminToken", "serviceToken", "bootstrapServiceToken", "outsiderToken"):
+for key in ("googleIdToken", "memberToken", "adminToken", "serviceToken", "bootstrapServiceToken", "outsiderToken", "jobToken", "pendingToken"):
     variables[key] = secrets.token_hex(16)
 fund = "/funds/" + seed["fundId"]
 payment = example("Submit", 201)["id"]
@@ -99,16 +100,18 @@ for route, (name, *_) in routes.items():
 assert paths["FundAccess"] == ("GET", "/funds/{fundId}/access")
 assert set(ops) == {r[0] for r in routes.values()} | {
     "FundAccess", "BootstrapFinancial", "SealOpening", "GetOpeningSeal",
-    "EnterOpening", "ReviewOpening", "ConfirmOpening", "GetOpeningStatus"}
+    "EnterOpening", "ReviewOpening", "ConfirmOpening", "GetOpeningStatus", "RunFinancialDay", "QuoteCatchUp"}
 bootstrap_cases = fixtures(ops, paths, example, check, seed)
 print(len(bootstrap_cases), "bootstrap fixtures valid")
-collections = [ROOT.parent / "bruno", ROOT / "internal-bruno", ROOT / "bootstrap-bruno"]
-for folder, count in zip(collections, (7, 4, 12)):
+daily_cases = jobs_fixtures(ops, paths, example, check)
+print(len(daily_cases), "jobs and catch-up fixtures valid")
+collections = [ROOT.parent / "bruno", ROOT / "internal-bruno", ROOT / "bootstrap-bruno", ROOT / "jobs-bruno"]
+for folder, count in zip(collections, (7, 4, 12, 5)):
     files = sorted(folder.glob("*.bru"))
     assert len(files) == count
     for file in files:
         refs = set(re.findall(r"{{(.*?)}}", file.read_text()))
-        assert refs <= variables.keys() | {"baseUrl", "fundUrl", "outageUrl", "bootstrapUrl", "paymentId"}, file
+        assert refs <= variables.keys() | {"baseUrl", "fundUrl", "outageUrl", "bootstrapUrl", "jobsUrl", "paymentId"}, file
 print("Fixture and variable checks passed")
 
 
@@ -134,6 +137,14 @@ class Mock(BaseHTTPRequestHandler):
 
     def dispatch(self):
         url = urlsplit(self.path)
+        if self.server.mode == "jobsUrl":
+            token = next((key for key in ("jobToken", "pendingToken", "outsiderToken", "memberToken")
+                          if self.headers.get("Authorization") == "Bearer " + variables[key]), None)
+            if token is None:
+                return self.respond(401, example("RunFinancialDay", 401))
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or "null")
+            signature = (self.command, request_target(self.path), token, None, json.dumps(body, sort_keys=True))
+            return self.respond(*daily_cases[signature])
         if self.server.mode == "bootstrapUrl":
             token = next((k for k in ("bootstrapServiceToken", "adminToken", "memberToken", "outsiderToken")
                           if self.headers.get("Authorization") == "Bearer " + variables[k]), None)
@@ -181,14 +192,15 @@ class Mock(BaseHTTPRequestHandler):
 def run():
     servers = []
     try:
-        for mode in ("baseUrl", "fundUrl", "outageUrl", "bootstrapUrl"):
+        for mode in ("baseUrl", "fundUrl", "outageUrl", "bootstrapUrl", "jobsUrl"):
             server = HTTPServer(("127.0.0.1", 0), Mock)
             servers.append(server)
             server.mode = mode
-            prefix = {"bootstrapUrl": "", "baseUrl": "/api/v1"}.get(mode, "/internal/v1")
+            prefix = {"bootstrapUrl": "", "jobsUrl": "", "baseUrl": "/api/v1"}.get(mode, "/internal/v1")
             variables[mode] = f"http://127.0.0.1:{server.server_port}{prefix}"
             threading.Thread(target=server.serve_forever, daemon=True).start()
         exercise(bootstrap_cases, variables)
+        exercise(daily_cases, variables, "jobsUrl")
         with tempfile.TemporaryDirectory() as tmp:
             env = Path(tmp) / "mock.bru"
             env.write_text("vars {\n" + "".join(f"  {k}: {v}\n" for k, v in variables.items()) + "}\n")
