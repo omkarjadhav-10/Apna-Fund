@@ -192,6 +192,17 @@
           },
           "200": {
             "description": "Own catch-up quote",
+            "headers": {
+              "Cache-Control": {
+                "description": "Prevent storage of the member's financial quote.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {

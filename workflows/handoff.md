@@ -583,3 +583,51 @@ The catch-up quote and activation are separate tasks.
 
 Run `./mvnw.cmd -o -f services/financial-service/pom.xml verify` with Docker and
 a warm cache and `python contracts/check.py --bru` for the contract doubles.
+
+## B2-O3 · Financial catch-up quote
+
+Omkar · P03 Catch-up (frame 71), based on #29. The read-only
+`GET /api/v1/funds/{fundId}/catch-up?asOf=YYYY-MM-DD` returns one pending
+member's quote under the [B2 contract](../contracts/financial-jobs-v1.json).
+Supply the Identity bearer and a single date. The date must be within the
+recorded joining date and today in India. The response is private and
+uncached. It contains the member's own membership ID, totals and effective
+rule periods. A foreign, Setup or Active membership returns generic 404.
+
+### Fund handoff
+
+Financial uses the private
+`GET /internal/v1/funds/{fundId}/catch-up-access?actorId={actorId}`.
+It sends the Financial service bearer and the original Identity JWT in
+`X-Actor-Token`. Fund must check both credentials, verify that the
+delegated subject owns the linked membership in the named Live fund, and
+return the saved joining date. The scope is this caller and fund. An
+eligible response contains `fundId`, `actorId`, `membershipId`,
+`joinedOn`, `status` with value `CATCH_UP_DUE`, and `fundStatus` with
+value `LIVE`. Ineligible and absent memberships yield 404. An outage or
+invalid successful response prevents the quote with 503.
+The current Fund list exposes pending status alone. The dedicated lookup
+and the gateway route are Fund-side integration work.
+
+### Evidence
+
+- T3 returns 150000 paise for January through March at 50000 paise.
+- T18 returns 650000 through November and 720000 through December.
+  A missing initial month or rule version returns 409 without a partial
+  quote. The Financial query uses the persisted start month and rule
+  versions through the as-of month from one PostgreSQL snapshot.
+- The total and subtotals are exact decimal strings even when they exceed
+  the signed 64-bit range. A later posting must check its storage limits.
+- T23 checks generic denial, upstream outage, subject mismatch and
+  privacy on reads. The integration test compares the exact response
+  shape and verifies that cash, the opening journal and operation
+  counts remain the same. Charges and payments stay empty.
+
+Run `./mvnw.cmd -o -f services/financial-service/pom.xml verify` with Docker
+and a warm cache. Financial HTTP and PostgreSQL 17 are real. The tests use
+signed fixture JWTs and a Fund HTTP double for delegated access.
+Run `python contracts/check.py --bru` for loopback contract examples.
+After the provider and gateway are available, fetch a November quote
+for a real synthetic pending member, repeat in December, then switch
+funds and check that the foreign quote returns 404. Payment, receipt
+approval and activation are separate tasks.

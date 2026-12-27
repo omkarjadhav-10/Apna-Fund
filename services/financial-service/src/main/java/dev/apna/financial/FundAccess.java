@@ -39,6 +39,31 @@ class FundAccess {
         return roster;
     }
 
+    record CatchUpMembership(UUID fundId, UUID actorId, UUID membershipId, String status,
+                             String fundStatus, LocalDate joinedOn) {}
+
+    CatchUpMembership catchUpMembership(UUID fund, Jwt principal) {
+        UUID actor = UUID.fromString(principal.getSubject());
+        CatchUpMembership membership;
+        try {
+            membership = client.get().uri("/internal/v1/funds/{fund}/catch-up-access?actorId={actor}", fund, actor)
+                .headers(h -> h.setBearerAuth(serviceToken))
+                .header("X-Actor-Token", principal.getTokenValue())
+                .retrieve().body(CatchUpMembership.class);
+        } catch (HttpClientErrorException.NotFound | HttpClientErrorException.Forbidden denied) {
+            throw Problem.missing();
+        } catch (RestClientException failure) {
+            throw Problem.unavailable();
+        }
+        if (membership == null || !fund.equals(membership.fundId()) || !actor.equals(membership.actorId())
+                || membership.status() == null || membership.fundStatus() == null)
+            throw Problem.unavailable();
+        if (!"LIVE".equals(membership.fundStatus()) || !"CATCH_UP_DUE".equals(membership.status()))
+            throw Problem.missing();
+        if (membership.membershipId() == null || membership.joinedOn() == null) throw Problem.unavailable();
+        return membership;
+    }
+
     private final RestClient client;
     private final String serviceToken;
     private final JdbcTemplate db;
