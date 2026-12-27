@@ -110,6 +110,12 @@ class SubmissionTest {
                     ((com.fasterxml.jackson.databind.node.ArrayNode) vice.get("effectiveRoster")).add(CashAccessFixture.VICE);
                     snapshot = vice;
                 }
+                if (cashFixtureActive && status == 200) {
+                    var sameRoster = (ObjectNode) snapshot.deepCopy();
+                    sameRoster.putArray("effectiveRoster").add(CashAccessFixture.MEMBER_ID)
+                        .add(CashAccessFixture.ADMIN_ID).add(CashAccessFixture.VICE).add(CashAccessFixture.OFFLINE);
+                    snapshot = sameRoster;
+                }
                 byte[] body = JSON.writeValueAsBytes(status == 200 ? snapshot : Map.of());
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status, body.length);
@@ -291,7 +297,7 @@ class SubmissionTest {
             DELETE FROM charges WHERE fund_id <> '00000000-0000-0000-0000-000000000001'
                 OR type <> 'CONTRIBUTION';
             DELETE FROM fund_accounts WHERE fund_id <> '00000000-0000-0000-0000-000000000001';
-            UPDATE fund_accounts SET cash=0, version=0;
+            UPDATE fund_accounts SET cash=0, reserved=0, waiting_exits=0, residual=0, version=0;
             UPDATE charges SET paid_amount=0;
             """);
         assertThat(reset.getExitCode()).as(reset.getStderr()).isZero();
@@ -1955,6 +1961,173 @@ class SubmissionTest {
             assertThat(current.path("penaltiesCreated").asInt()).isOne();
             assertThat(db.queryForList("SELECT business_date FROM deferred_penalties WHERE fund_id=? AND membership_id=?",
                 LocalDate.class, id, member)).containsExactly(LocalDate.parse("2026-12-11"));
+        } finally {
+            setupIsLive = false;
+            fund.removeContext(roster);
+        }
+    }
+
+    private ResponseEntity<JsonNode> reverse(String fundId, UUID entry, String token, String key, String reason) {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.set("Idempotency-Key", key);
+        String path = "/api/v1/funds/" + fundId + "/ledger/" + entry + "/reverse";
+        return reason == null
+            ? http.postForEntity(path + "/confirm", new HttpEntity<>(headers), JsonNode.class)
+            : http.postForEntity(path, new HttpEntity<>(Map.of("reason", reason), headers), JsonNode.class);
+    }
+
+    private UUID paymentEntry(String id, String type) {
+        return db.queryForObject("SELECT id FROM ledger_entries WHERE source_type='PAYMENT' AND source_id=?::uuid "
+            + "AND entry_type=?", UUID.class, id, type);
+    }
+
+    @Test
+    void reversalRestoresDuesAndUnusedAdvanceWithOneCorrectionPerReceipt() {
+        String fundId = value("fundId");
+        String payment = pending("75000");
+        ok(confirm(ADMIN, fundId, payment, UUID.randomUUID().toString()));
+        UUID original = paymentEntry(payment, "CONTRIBUTION");
+        String key = UUID.randomUUID().toString();
+        var response = reverse(fundId, original, ADMIN, key, "Duplicate cashbook record");
+        assertThat(response.getStatusCode().value()).as(response.toString()).isEqualTo(200);
+        assertThat(response.getBody().path("status").asText()).isEqualTo("POSTED");
+        assertThat(ok(reverse(fundId, original, ADMIN, key, "Duplicate cashbook record")))
+            .isEqualTo(response.getBody());
+        assertThat(reverse(fundId, original, ADMIN, key, "Changed reason").getBody().path("code").asText())
+            .isEqualTo("KEY_CONFLICT");
+        assertThat(reverse(fundId, paymentEntry(payment, "ADVANCE_IN"), ADMIN, UUID.randomUUID().toString(),
+            "Same payment").getBody().path("code").asText()).isEqualTo("ALREADY_REVERSED");
+        assertThat(db.queryForObject("SELECT cash FROM fund_accounts", Long.class)).isZero();
+        assertThat(db.queryForObject("SELECT paid_amount FROM charges", Long.class)).isZero();
+        assertThat(db.queryForObject("SELECT status FROM payments", String.class)).isEqualTo("REVERSED");
+        assertThat(db.queryForObject("SELECT count(*) FROM payment_allocations", Integer.class)).isEqualTo(2);
+        assertThat(db.queryForList("""
+            SELECT r.amount FROM ledger_entries r JOIN ledger_entries l ON (r.fund_id,r.reverses_id)=(l.fund_id,l.id)
+            WHERE r.direction='OUT' AND r.amount=l.amount AND l.direction='IN' ORDER BY r.amount
+            """, Long.class)).containsExactly(5000L, 70000L);
+        assertThat(read(MEMBER, "ledger").path("items").findValuesAsText("reason"))
+            .containsExactly("Duplicate cashbook record", "Duplicate cashbook record");
+    }
+
+    @Test
+    void reversalOfAdminPaymentNeedsIndependentViceAdmin() throws Exception {
+        String fundId = value("fundId");
+        try (var cash = new CashAccessFixture(fund)) {
+            String payment = ok(post(ADMIN, UUID.randomUUID().toString(), Map.of("amountPaise", "12000")))
+                .get("id").asText();
+            ok(confirm(OUTSIDER, fundId, payment, UUID.randomUUID().toString()));
+            UUID original = paymentEntry(payment, "ADVANCE_IN");
+            String key = UUID.randomUUID().toString();
+            assertThat(reverse(fundId, original, MEMBER, key, "Wrong receipt").getStatusCode().value()).isEqualTo(403);
+            var proposed = ok(reverse(fundId, original, ADMIN, key, "Wrong receipt"));
+            assertThat(proposed.path("status").asText()).isEqualTo("PENDING");
+            assertThat(read(OUTSIDER, "ledger").path("items").findValuesAsText("reversalStatus"))
+                .containsExactly("PENDING");
+            assertThat(db.queryForObject("SELECT cash FROM fund_accounts", Long.class)).isEqualTo(12000L);
+            assertThat(reverse(fundId, original, ADMIN, UUID.randomUUID().toString(), null)
+                .getStatusCode().value()).isEqualTo(403);
+
+            var decisions = race(fundId, UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                k -> reverse(fundId, original, OUTSIDER, k, null));
+            assertThat(decisions).extracting(d -> d.response().getStatusCode().value())
+                .containsExactlyInAnyOrder(200, 409);
+            var winner = decisions.stream().filter(d -> d.response().getStatusCode().is2xxSuccessful())
+                .findFirst().orElseThrow();
+            assertThat(winner.response().getBody().path("status").asText()).isEqualTo("POSTED");
+            assertThat(ok(reverse(fundId, original, OUTSIDER, winner.key(), null)))
+                .isEqualTo(winner.response().getBody());
+            assertThat(ok(reverse(fundId, original, ADMIN, key, "Wrong receipt"))).isEqualTo(proposed);
+            assertThat(db.queryForObject("SELECT cash FROM fund_accounts", Long.class)).isZero();
+            assertThat(db.queryForObject("SELECT count(*) FROM ledger_entries WHERE entry_type='REVERSAL'",
+                Integer.class)).isOne();
+        }
+    }
+
+    @Test
+    void reversalCancelsOriginalIncomeSharesAndRollsBackOnImbalance() {
+        String fundId = value("fundId");
+        try (var cash = new CashAccessFixture(fund)) {
+            penalty(fundId, CashAccessFixture.MEMBER_ID, 5001, 0);
+            String payment = ok(recordCash(ADMIN, CashAccessFixture.MEMBER_ID, UUID.randomUUID().toString(),
+                "5001", "2026-12-10")).get("id").asText();
+            ok(confirm(MEMBER, fundId, payment, UUID.randomUUID().toString()));
+            UUID original = paymentEntry(payment, "PENALTY");
+            String key = UUID.randomUUID().toString();
+            cashFixtureActive = false;
+            assertThat(reverse(fundId, original, ADMIN, key, "Cash record error").getBody().path("code").asText())
+                .isEqualTo("REVERSAL_REVIEW_REQUIRED");
+            cashFixtureActive = true;
+            db.update("UPDATE fund_accounts SET reserved=1");
+            assertThat(reverse(fundId, original, ADMIN, key, "Cash record error").getBody().path("code").asText())
+                .isEqualTo("INSUFFICIENT_CASH");
+            db.update("UPDATE fund_accounts SET reserved=0,cash=cash+1");
+            assertThat(reverse(fundId, original, ADMIN, key, "Cash record error").getBody().path("code").asText())
+                .isEqualTo("UNBALANCED");
+            assertThat(db.queryForObject("SELECT count(*) FROM payment_reversals", Integer.class)).isZero();
+            assertThat(db.queryForObject("SELECT sum(amount) FROM income_shares", Long.class)).isEqualTo(5000L);
+            assertThat(db.queryForObject("SELECT residual FROM fund_accounts", Long.class)).isEqualTo(1L);
+            db.update("UPDATE fund_accounts SET cash=cash-1");
+            assertThat(ok(reverse(fundId, original, ADMIN, key, "Cash record error")).path("effectiveOn").asText())
+                .isEqualTo("2026-12-11");
+            assertThat(db.queryForObject("SELECT sum(amount) FROM income_shares", Long.class)).isZero();
+            assertThat(db.queryForObject("SELECT residual FROM fund_accounts", Long.class)).isZero();
+            assertThat(db.queryForList("SELECT effective_date FROM ledger_entries ORDER BY effective_date",
+                LocalDate.class)).containsExactly(LocalDate.parse("2026-12-10"), LocalDate.parse("2026-12-11"));
+        }
+    }
+
+    @Test
+    void reversalStopsWhenPooledAdvanceMayHaveBeenSpentAndMasksForeignTargets() throws Exception {
+        UUID id = dailyFund(false);
+        var roster = dailyRoster(id);
+        setupIsLive = true;
+        try {
+            fundAdvance(id, 50000);
+            UUID advance = db.queryForObject("SELECT id FROM ledger_entries WHERE fund_id=? AND entry_type='ADVANCE_IN'",
+                UUID.class, id);
+            ok(financialDay(id, "2026-12-01", 7, JOBS));
+            assertHidden(reverse(value("fundId"), advance, ADMIN, UUID.randomUUID().toString(), "Foreign receipt"));
+            assertThat(reverse(id.toString(), advance, ADMIN, UUID.randomUUID().toString(), "Wrong receipt")
+                .getBody().path("code").asText()).isEqualTo("REVERSAL_REVIEW_REQUIRED");
+            assertThat(db.queryForObject("SELECT count(*) FROM payment_reversals", Integer.class)).isZero();
+            assertThat(db.queryForObject("SELECT cash FROM fund_accounts WHERE fund_id=?", Long.class, id))
+                .isEqualTo(1050000L);
+            assertThat(db.queryForObject("SELECT sum(amount) FROM advance_applications WHERE fund_id=?",
+                Long.class, id)).isEqualTo(50000L);
+        } finally {
+            setupIsLive = false;
+            fund.removeContext(roster);
+        }
+    }
+
+    @Test
+    void historicalDailyJobsKeepOriginalPaymentEffectiveAndNeverSpendCanceledAdvance() throws Exception {
+        UUID id = dailyFund(false);
+        var roster = dailyRoster(id);
+        setupIsLive = true;
+        try {
+            ok(financialDay(id, "2026-12-01", 7, JOBS));
+            UUID member = UUID.fromString(CashAccessFixture.MEMBER_ID);
+            var snapshot = new FundAccess.Snapshot(member, "MEMBER", "ACTIVE", "LIVE", 7, java.util.Set.of(member));
+            var payment = submissions.record(id, UUID.fromString(value("memberId")), snapshot, UUID.randomUUID(),
+                75000, "reversal-date-fixture", LocalDate.parse("2026-12-02"));
+            confirmations.confirm(id, UUID.fromString(value("adminId")), UUID.randomUUID(),
+                paymentQueries.payment(id, payment.id()));
+            UUID original = paymentEntry(payment.id().toString(), "CONTRIBUTION");
+            ok(reverse(id.toString(), original, ADMIN, UUID.randomUUID().toString(), "Wrong receipt"));
+            for (int day = 2; day <= 11; day++) {
+                var run = ok(financialDay(id, "2026-12-%02d".formatted(day), 7, JOBS));
+                assertThat(run.path("advancesAppliedPaise").asText()).isEqualTo("0");
+                assertThat(run.path("penaltiesCreated").asInt()).isEqualTo(day == 2 || day == 11 ? 2 : 1);
+            }
+            assertThat(db.queryForList("""
+                SELECT charge_date FROM charges WHERE fund_id=? AND membership_id=? AND type='PENALTY'
+                ORDER BY charge_date
+                """, LocalDate.class, id, member)).containsExactly(LocalDate.parse("2026-12-02"),
+                    LocalDate.parse("2026-12-11"));
+            assertThat(db.queryForObject("SELECT cash FROM fund_accounts WHERE fund_id=?", Long.class, id))
+                .isEqualTo(1000000L);
         } finally {
             setupIsLive = false;
             fund.removeContext(roster);

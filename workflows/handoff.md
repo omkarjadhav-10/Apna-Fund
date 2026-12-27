@@ -909,3 +909,67 @@ Adds a Live fund rules screen and authenticated GET and POST gateway routes to F
 - R2, T4 and T22 · Pending provider checks for server-side authorization, IST boundary, durable idempotency and unchanged historical charges and loan rates. No Financial tables or service code changed.
 
 Root Maven verify, TypeScript, 12 Node tests, 30 Jest tests and Android export passed. Both Bruno examples passed against a loopback fixture. Two opt-in onboarding and demo tests were skipped. No physical device or end-to-end Financial rules verification.
+
+## B2-O7 · Financial payment reversal
+
+Omkar · P06 Reverse entry and Reversed (frames 48 and 77). Based on #37.
+Use `POST /api/v1/funds/{fundId}/ledger/{entryId}/reverse` with the Identity
+bearer, a UUID Idempotency-Key and a nonblank reason of up to 255
+characters. The entry must be an original confirmed payment receipt
+in the named Live fund. One request reverses the entire payment even
+when it has several receipt rows. An Admin can post corrections directly
+for another member's payment. An Admin payment requires an independent
+Vice Admin. This includes a payment whose recorded payer role was Admin
+or whose payer is the requesting Admin.
+
+For an Admin payment, the first call returns PENDING. A different
+active Vice Admin uses the same original entry ID at
+`POST /api/v1/funds/{fundId}/ledger/{entryId}/reverse/confirm` with a separate
+UUID Idempotency-Key and an empty body. The payer cannot confirm their
+own correction. Both routes return an id, paymentId, amountPaise, status
+and effectiveOn. The effective date is null until posting. A matching
+retry returns its original receipt, including the PENDING receipt after
+a separate confirmation. A changed request under the same key gives
+409 KEY_CONFLICT. A second request under any sibling receipt of a posted
+payment gives 409 ALREADY_REVERSED. Foreign IDs return generic 404.
+
+The ledger shows a pending marker and the reason on the selected
+original while review is pending. After posting, the corrective rows
+include reversesId and reason. The original payment and allocation
+records retain their dates and amounts. Its status becomes REVERSED.
+
+### Accounting and integration
+
+| Contribution and advance fixture in paise | Cash | Principal | Contribution due | Unused advance | Reserves | Residual | Settlement |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before reversing a 75000 receipt | 75000 | 0 | 0 | 5000 | 0 | 0 | 0 |
+| After reversal and replay | 0 | 0 | 70000 | 0 | 0 | 0 | 0 |
+
+Financial locks the fund account and commits one correction per receipt,
+the reopened dues, restored share balances, the cash adjustment and
+the replay receipt together. The 70000 contribution and 5000 unused
+advance are distinct linked outflows. For income, each original share
+receives an equal negative entry and the original undistributed
+remainder is removed from residual. Paid date continues to control
+the original receipt. The reversal takes effect on the posting day in
+IST. Historical penalty checks preserve dates before that correction.
+A canceled deposit cannot fund a new application during missed-job
+recovery.
+
+Posting requires cash above reserves and waiting exits. If a pooled
+advance might have been spent, or a payer or income beneficiary lacks
+a current Active membership, Financial stops with
+409 REVERSAL_REVIEW_REQUIRED. That is the safe behavior for the open
+backdating and spent-advance policies. The eligibility check uses Fund
+Live access before the lock. Fund operation permits remain a separate
+integration dependency for concurrent role changes.
+
+Run `./mvnw.cmd -o -f services/financial-service/pom.xml verify` and
+`python contracts/check.py --bru`. T12 covers replay and fund scoping.
+T20 covers competition, reconciliation rollback and retry. Financial
+tests use actual PostgreSQL 17 and fixture roles over the Fund HTTP
+boundary. Gateway and Android wiring follow the Financial contract
+above.
+
+All 51 Financial tests passed on disposable PostgreSQL 17, along with
+28 existing Bruno regression requests.
