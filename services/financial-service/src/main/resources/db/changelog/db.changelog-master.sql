@@ -364,3 +364,23 @@ CREATE TABLE waivers (
 );
 CREATE INDEX waivers_charge_date ON waivers(fund_id, charge_id, business_date);
 GRANT SELECT, INSERT ON waivers TO financial_runtime;
+
+--changeset omkar:b2-o7-01 dbms:postgresql
+CREATE TABLE payment_reversals (
+    id uuid PRIMARY KEY,
+    fund_id uuid NOT NULL,
+    payment_id uuid NOT NULL,
+    original_entry_id uuid NOT NULL,
+    reason text NOT NULL CHECK (char_length(btrim(reason)) BETWEEN 1 AND 255),
+    requested_by_membership_id uuid NOT NULL,
+    posting_operation_id uuid,
+    effective_date date,
+    CHECK ((posting_operation_id IS NULL) = (effective_date IS NULL)),
+    UNIQUE (fund_id, payment_id),
+    FOREIGN KEY (fund_id, id) REFERENCES operations(fund_id, id),
+    FOREIGN KEY (fund_id, payment_id) REFERENCES payments(fund_id, id),
+    FOREIGN KEY (fund_id, original_entry_id) REFERENCES ledger_entries(fund_id, id),
+    FOREIGN KEY (fund_id, posting_operation_id) REFERENCES operations(fund_id, id)
+);
+GRANT SELECT, INSERT ON payment_reversals TO financial_runtime;
+GRANT UPDATE (posting_operation_id, effective_date) ON payment_reversals TO financial_runtime;

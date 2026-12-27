@@ -10,7 +10,8 @@ import org.springframework.stereotype.Service;
 @Service
 class PaymentQueries {
     record Items<T>(List<T> items) {}
-    record Entry(UUID id, String entryType, String amountPaise, LocalDate effectiveDate) {}
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    record Entry(UUID id, String entryType, String amountPaise, LocalDate effectiveDate, UUID reversesId, String reason, String reversalStatus) {}
     record Dashboard(String cashPaise, String totalPaise, String duesPaise) {}
     record Review(UUID id, String status, String amountPaise, LocalDate paidOn, String upiRef) {}
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -47,10 +48,16 @@ class PaymentQueries {
 
     Items<Entry> ledger(UUID fund) {
         return new Items<>(db.query("""
-            SELECT id, entry_type, amount, effective_date FROM ledger_entries
-            WHERE fund_id=? ORDER BY effective_date, id
+            SELECT l.id,l.entry_type,l.amount,l.effective_date,l.reverses_id,r.reason,
+                CASE WHEN r.id IS NOT NULL AND r.effective_date IS NULL THEN 'PENDING' END
+            FROM ledger_entries l LEFT JOIN payment_reversals r ON r.fund_id=l.fund_id AND (
+                (l.source_type='PAYMENT_REVERSAL' AND r.id=l.source_id)
+                OR (r.original_entry_id=l.id AND r.effective_date IS NULL)
+            )
+            WHERE l.fund_id=? ORDER BY l.effective_date,l.id
             """, (rs, i) -> new Entry(rs.getObject(1, UUID.class), rs.getString(2),
-                rs.getString(3), rs.getObject(4, LocalDate.class)), fund));
+                rs.getString(3), rs.getObject(4, LocalDate.class),
+                rs.getObject(5, UUID.class), rs.getString(6), rs.getString(7)), fund));
     }
 
     private List<Payment> payments(UUID fund, UUID id) {
