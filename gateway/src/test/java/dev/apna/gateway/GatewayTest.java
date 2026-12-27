@@ -80,6 +80,23 @@ class GatewayTest {
     }
 
     @Test
+    void onlyPublishChargeHistoryAndWaiverApproval() {
+        String id = "00000000-0000-0000-0000-000000000001";
+        String list = "/api/v1/funds/" + id + "/charges";
+        String approve = list + "/" + id + "/waive";
+        for (String path : java.util.List.of(list, approve, "/internal/v1/funds/" + id + "/waiver-member")) {
+            for (HttpMethod method : java.util.List.of(HttpMethod.GET, HttpMethod.POST, HttpMethod.DELETE)) {
+                var exchange = MockServerWebExchange.from(MockServerHttpRequest.method(method, path));
+                var matched = routes.getRoutes().filterWhen(route -> route.getPredicate().apply(exchange))
+                        .map(route -> route.getId()).collectList().block(Duration.ofSeconds(5));
+                if (path.equals(list) && method == HttpMethod.GET) assertThat(matched).containsExactly("financial-read");
+                else if (path.equals(approve) && method == HttpMethod.POST) assertThat(matched).containsExactly("financial-write");
+                else assertThat(matched).isEmpty();
+            }
+        }
+    }
+
+    @Test
     void profileRequiresAuthenticationEvenWithSpoofedActor() {
         client.get().uri("/api/v1/me").header("X-Actor-Id", "00000000-0000-0000-0000-000000000003")
                 .exchange().expectStatus().isUnauthorized();

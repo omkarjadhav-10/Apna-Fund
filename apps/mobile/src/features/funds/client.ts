@@ -1,3 +1,4 @@
+import type { Charge, WaiverRequest, WaiverReceipt } from "./waiver";
 import type { RuleSnapshot, RuleChange, RuleVersion } from "./rules";
 import type { Fund } from "../../api";
 
@@ -47,6 +48,12 @@ export function createFundClient(fundId: string, send: Transport) {
     dashboard: () => call<Dashboard>("/dashboard"),
     payments: () => call<{ items: Payment[] }>("/payments"),
     ledger: () => call<{ items: Entry[] }>("/ledger"),
+    charges: (month: string) => call<{ items: Charge[] }>("/charges?month=" + encodeURIComponent(month)),
+    waive: (id: string, body: WaiverRequest, key: string) =>
+      call<WaiverReceipt>("/charges/" + encodeURIComponent(id) + "/waive", {
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+        body: JSON.stringify(body),
+      }),
     cashMembers: () => call<CashMembers>("/cash-members"),
     disputeCash: (id: string, reason: string, key: string) =>
       call<Payment>("/payments/" + encodeURIComponent(id) + "/dispute", {
