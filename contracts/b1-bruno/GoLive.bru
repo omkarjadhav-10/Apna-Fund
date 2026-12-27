@@ -1,0 +1,36 @@
+meta {
+  name: Replay verified activation
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/funds/{{fundId}}/go-live
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{issuerToken}}
+}
+
+headers {
+  Idempotency-Key: {{activationKey}}
+}
+
+body:json {
+  {
+    "sealId": "{{sealId}}",
+    "openingBatchId": "{{openingBatchId}}",
+    "batchVersion": {{batchVersion}},
+    "rosterVersion": {{rosterVersion}}
+  }
+}
+
+tests {
+  test("Same verified fund stays live", () => {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().fundId).to.equal(bru.getEnvVar("fundId"));
+    expect(res.getBody().status).to.equal("LIVE");
+  });
+}

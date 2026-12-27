@@ -97,3 +97,17 @@ CREATE TABLE opening_requests (
     request_key uuid UNIQUE NOT NULL DEFAULT gen_random_uuid()
 );
 GRANT SELECT, INSERT ON opening_requests TO fund_runtime;
+
+--changeset shiudkar9673:fund-007
+ALTER TABLE funds
+    ADD COLUMN activation_key uuid,
+    ADD COLUMN opening_seal uuid,
+    ADD COLUMN opening_batch uuid,
+    ADD COLUMN opening_version bigint,
+    ADD COLUMN opening_roster bigint,
+    ADD CONSTRAINT complete_activation CHECK (
+        num_nonnulls(activation_key, opening_seal, opening_batch, opening_version, opening_roster) = 0
+        OR (status = 'LIVE' AND num_nonnulls(activation_key, opening_seal, opening_batch, opening_version, opening_roster) = 5)
+    );
+GRANT UPDATE (status, activation_key, opening_seal, opening_batch, opening_version, opening_roster)
+    ON funds TO fund_runtime;

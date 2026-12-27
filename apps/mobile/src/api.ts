@@ -99,7 +99,22 @@ export async function addOffline(token: string, fundId: string, key: string, dis
   return response.json();
 }
 
+export type OpeningLoan = {
+  loanId: string; interestRateBps: number; outstandingPaise: string; dueDate: string;
+};
+export type OpeningMember = {
+  membershipId: string; joinedOn: string; contributionsPaise: string; unpaidDuesPaise: string;
+  advancePaise: string; incomeSharePaise: string; loans: OpeningLoan[];
+};
 export type OpeningStatus = {
+  openingBatchId: string;
+  rosterVersion: number;
+  currentRosterVersion: number;
+  batchVersion: number;
+  differencePaise: string;
+  sealId: string | null;
+  membershipId: string;
+  review?: { member: OpeningMember; confirmed: boolean; cutoff: string; batchVersion: number; rosterVersion: number };
   fundId: string;
   status: "DRAFT" | "UNBALANCED" | "CONFIRMATIONS_PENDING" | "READY_TO_SEAL" | "STALE_ROSTER" | "SEALED";
   confirmedCount: number;
@@ -107,15 +122,29 @@ export type OpeningStatus = {
 };
 
 export async function readOpening(token: string, id: string): Promise<OpeningStatus | { status: "NONE" }> {
+  let found = false;
   try {
     const result = await request("/funds/" + encodeURIComponent(id) + "/opening-balances", {
       headers: { Authorization: "Bearer " + token },
     });
+    found = true;
     const progress: OpeningStatus = await result.json();
     if (progress.fundId !== id) throw new Error("Invalid opening progress");
+    if (progress.status === "STALE_ROSTER") return progress;
+    const root = "/funds/" + encodeURIComponent(id);
+    const headers = { Authorization: "Bearer " + token };
+    const member = await (await request(root + "/opening-member", { headers })).json();
+    if (member.rosterVersion !== progress.rosterVersion) throw new Error("Roster changed");
+    progress.membershipId = member.membershipId;
+    if (progress.status !== "DRAFT") {
+      const review = await (await request(root + "/opening-balances/" + encodeURIComponent(progress.openingBatchId), { headers })).json();
+      if (review.batchVersion !== progress.batchVersion || review.rosterVersion !== progress.rosterVersion ||
+          review.member.membershipId !== member.membershipId) throw new Error("Review changed");
+      progress.review = review;
+    }
     return progress;
   } catch (error) {
-    if (error instanceof Error && error.message === "404") return { status: "NONE" };
+    if (!found && error instanceof Error && error.message === "404") return { status: "NONE" };
     throw error;
   }
 }
@@ -125,5 +154,18 @@ export async function prepareOpening(token: string, id: string) {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: "{}",
+  });
+}
+
+export type OpeningAction = "entry" | "confirm" | "seal" | "live";
+
+export async function writeOpening(token: string, progress: OpeningStatus, action: OpeningAction,
+                                   body: string, key: string) {
+  const root = "/funds/" + encodeURIComponent(progress.fundId);
+  const batch = "/opening-balances/" + encodeURIComponent(progress.openingBatchId);
+  const path = action === "entry" ? "/opening-balances" : action === "live" ? "/go-live" : batch + "/" + action;
+  await request(root + path, {
+    method: "POST", body,
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": key },
   });
 }
