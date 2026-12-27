@@ -48,7 +48,8 @@ class IdentitySecurity {
     @Bean
     @Order(1)
     SecurityFilterChain privateFinancial(HttpSecurity http, ObjectMapper json,
-            @Value("${financial.bootstrap-token:}") String expected) throws Exception {
+            @Value("${financial.bootstrap-token:}") String expected,
+            @Value("${financial.jobs-token:}") String jobsToken) throws Exception {
         AuthenticationEntryPoint denied = (request, response, error) -> {
             response.setStatus(401);
             response.setContentType("application/json");
@@ -58,14 +59,27 @@ class IdentitySecurity {
         };
         return http.securityMatcher("/internal/**").csrf(csrf -> csrf.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .authorizeHttpRequests(r -> r.anyRequest().authenticated())
+            .authorizeHttpRequests(r -> r
+                .requestMatchers("/internal/v1/funds/*/daily-jobs/*").hasAuthority("FINANCIAL_SCHEDULER")
+                .anyRequest().hasAuthority("FUND_SERVICE"))
             .oauth2ResourceServer(s -> s.opaqueToken(o -> o.introspector(token -> {
-                if (expected.isBlank() || !MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
-                        token.getBytes(StandardCharsets.UTF_8))) throw new BadOpaqueTokenException("Invalid service");
-                return new DefaultOAuth2AuthenticatedPrincipal("fund", Map.of("sub", "fund"), List.of());
+                if (matches(jobsToken, token) && !matches(expected, token))
+                    return new DefaultOAuth2AuthenticatedPrincipal("scheduler", Map.of("sub", "scheduler"),
+                        List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("FINANCIAL_SCHEDULER")));
+                if (matches(expected, token))
+                    return new DefaultOAuth2AuthenticatedPrincipal("fund", Map.of("sub", "fund"),
+                        List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("FUND_SERVICE")));
+                throw new BadOpaqueTokenException("Invalid service");
             })).authenticationEntryPoint(denied))
-            .exceptionHandling(e -> e.authenticationEntryPoint(denied))
+            .exceptionHandling(e -> e.authenticationEntryPoint(denied)
+                .accessDeniedHandler((request, response, error) -> denied.commence(request, response,
+                    new org.springframework.security.authentication.BadCredentialsException("Invalid service"))))
             .build();
+    }
+
+    private static boolean matches(String expected, String token) {
+        return !expected.isBlank() && MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+            token.getBytes(StandardCharsets.UTF_8));
     }
 
     @Bean

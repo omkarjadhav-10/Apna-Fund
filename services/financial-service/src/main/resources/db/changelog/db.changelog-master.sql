@@ -258,3 +258,36 @@ GRANT UPDATE (version, roster_version, cutoff, cash, principal, declared_net, re
 -- Current confirmations are invalidated before advancing the referenced batch.
 -- The actor, key, version and membership receipt remain in operations.
 GRANT INSERT, DELETE ON opening_confirmations TO financial_runtime;
+
+--changeset omkar:b2-o2-01 dbms:postgresql
+CREATE TABLE job_runs (
+    fund_id uuid NOT NULL REFERENCES fund_accounts(fund_id),
+    business_date date NOT NULL,
+    roster_version bigint NOT NULL CHECK (roster_version > 0),
+    id uuid NOT NULL UNIQUE,
+    contributions_created integer NOT NULL CHECK (contributions_created >= 0),
+    interest_created integer NOT NULL CHECK (interest_created >= 0),
+    penalties_created integer NOT NULL CHECK (penalties_created >= 0),
+    advances_applied bigint NOT NULL CHECK (advances_applied >= 0),
+    PRIMARY KEY (fund_id, business_date),
+    FOREIGN KEY (fund_id, id) REFERENCES operations(fund_id, id)
+);
+CREATE TABLE deferred_penalties (
+    fund_id uuid NOT NULL REFERENCES fund_accounts(fund_id),
+    membership_id uuid NOT NULL,
+    business_date date NOT NULL,
+    amount bigint NOT NULL CHECK (amount > 0),
+    PRIMARY KEY (fund_id, membership_id, business_date)
+);
+CREATE TABLE advance_applications (
+    fund_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    charge_id uuid NOT NULL,
+    business_date date NOT NULL,
+    amount bigint NOT NULL CHECK (amount > 0),
+    PRIMARY KEY (fund_id, run_id, charge_id),
+    FOREIGN KEY (fund_id, run_id) REFERENCES operations(fund_id, id),
+    FOREIGN KEY (fund_id, charge_id) REFERENCES charges(fund_id, id)
+);
+GRANT SELECT, INSERT ON job_runs, deferred_penalties, advance_applications TO financial_runtime;
+GRANT DELETE ON deferred_penalties TO financial_runtime;

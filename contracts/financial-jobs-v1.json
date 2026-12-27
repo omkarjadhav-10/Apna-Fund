@@ -409,7 +409,8 @@
                     "STALE_VERSION",
                     "PREDECESSOR_PENDING",
                     "RULE_HISTORY_INCOMPLETE",
-                    "POLICY_UNRESOLVED"
+                    "POLICY_UNRESOLVED",
+                    "UNBALANCED"
                   ]
                 },
                 "message": {

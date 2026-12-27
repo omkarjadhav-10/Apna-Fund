@@ -19,6 +19,26 @@ class FundAccess {
     record Snapshot(UUID membershipId, String role, String status, String fundStatus,
                     long rosterVersion, Set<UUID> effectiveRoster) {}
 
+    record DailyRoster(String fundStatus, LocalDate firstFinancialDate, LocalDate on,
+                       long rosterVersion, Set<UUID> effectiveRoster) {}
+
+    DailyRoster dailyRoster(UUID fund, LocalDate date) {
+        DailyRoster roster;
+        try {
+            roster = client.get().uri("/internal/v1/funds/{fund}/daily-roster?on={date}", fund, date)
+                .headers(h -> h.setBearerAuth(serviceToken)).retrieve().body(DailyRoster.class);
+        } catch (HttpClientErrorException.NotFound unavailableOrMissing) {
+            throw Problem.missing();
+        } catch (RestClientException failure) {
+            throw Problem.unavailable();
+        }
+        if (roster == null || roster.rosterVersion() < 1 || roster.effectiveRoster() == null
+                || roster.effectiveRoster().stream().anyMatch(java.util.Objects::isNull) || roster.firstFinancialDate() == null
+                || !date.equals(roster.on())) throw Problem.unavailable();
+        if (!"LIVE".equals(roster.fundStatus())) throw Problem.missing();
+        return roster;
+    }
+
     private final RestClient client;
     private final String serviceToken;
     private final JdbcTemplate db;
