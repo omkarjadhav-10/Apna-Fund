@@ -63,6 +63,12 @@ export function prepare(name: string, startDate: string, rates: Period[], fields
     previous = fromMonth;
   }
   if (!previous) return labels.invalidRate;
+  const rules = parseRules(fields);
+  if (!rules) return labels.invalidRules;
+  return { name: name.trim(), startDate, contributionPeriods, rules };
+}
+
+export function parseRules(fields: Rules): Setup["rules"] | undefined {
   const interestRateBps = integer(nonNegative(fields.interest) ?? "");
   const loanLimitPaise = nonNegative(fields.limit);
   const maxLoanMonths = integer(fields.months, 1);
@@ -72,12 +78,9 @@ export function prepare(name: string, startDate: string, rates: Period[], fields
   const monthlyPenaltyCapPaise = fields.cap ? nonNegative(fields.cap) : null;
   if (interestRateBps === undefined || !loanLimitPaise || !maxLoanMonths || !deadlineDay
       || graceDays === undefined || !dailyPenaltyPaise || monthlyPenaltyCapPaise === undefined)
-    return labels.invalidRules;
-  return {
-    name: name.trim(), startDate, contributionPeriods,
-    rules: { interestRateBps, loanLimitPaise, maxLoanMonths, deadlineDay, graceDays,
-      dailyPenaltyPaise, monthlyPenaltyCapPaise },
-  };
+    return undefined;
+  return { interestRateBps, loanLimitPaise, maxLoanMonths, deadlineDay, graceDays,
+    dailyPenaltyPaise, monthlyPenaltyCapPaise };
 }
 
 export function displayRules(r: Setup["rules"]): Rules {

@@ -52,6 +52,18 @@ class GatewayTest {
     }
 
     @Test
+    void liveRulesAreLimitedToFinancialReadsAndWrites() {
+        String url = "/api/v1/funds/00000000-0000-0000-0000-000000000001/rules";
+        for (HttpMethod method : java.util.List.of(HttpMethod.GET, HttpMethod.POST, HttpMethod.DELETE)) {
+            var exchange = MockServerWebExchange.from(MockServerHttpRequest.method(method, url));
+            var matches = routes.getRoutes().filterWhen(route -> route.getPredicate().apply(exchange))
+                    .map(route -> route.getId()).collectList().block(Duration.ofSeconds(5));
+            if (method == HttpMethod.DELETE) assertThat(matches).isEmpty();
+            else assertThat(matches).containsExactly(method == HttpMethod.GET ? "financial-read" : "financial-write");
+        }
+    }
+
+    @Test
     void profileRequiresAuthenticationEvenWithSpoofedActor() {
         client.get().uri("/api/v1/me").header("X-Actor-Id", "00000000-0000-0000-0000-000000000003")
                 .exchange().expectStatus().isUnauthorized();

@@ -1,0 +1,23 @@
+meta {
+  name: Read Live rules
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/funds/{{fundId}}/rules
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("Reads the selected fund and next cycle", () => {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().fundId).to.equal(bru.getEnvVar("fundId"));
+    expect(res.getBody().current.version).to.equal(Number(bru.getEnvVar("expectedVersion")));
+    expect(res.getBody().nextEffectiveFrom).to.equal(bru.getEnvVar("nextMonth"));
+  });
+}

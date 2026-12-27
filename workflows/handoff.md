@@ -827,3 +827,16 @@ other officer, confirm and compare posted cash and the ledger.
 All 42 Financial tests and 28 loopback Bruno requests passed. The
 PostgreSQL upgrade check retained a legacy UPI payment and its reference
 validation. The cash tests use the dedicated Fund lookup fixture.
+
+## B2-M1: View fund rule versions and review next-cycle changes
+
+P14 · Rules 7:300, Edit rules 7:343, Penalties 7:395, Scheduled 7:826. B2 starts with the versioned forms in planning/FUTURE_BACKLOG.md.
+
+Adds a Live fund rules screen and authenticated GET and POST gateway routes to Financial. Active members and vice admins can read current and scheduled versions. Admins can review changed fields before scheduling. The client takes the next cycle from the server, preserves paise and basis points, blocks duplicate schedules, and reuses the same intent after uncertain outcomes. Setup shares the validation logic.
+
+**Integration pending** · Omkar owns the Financial provider. Main at be5141d does not yet expose GET or POST /api/v1/funds/{fundId}/rules. The client shows an unavailable state when the route is missing. No sample balances or rule values are substituted in the app. See contracts/B2-M1.md, contracts/rules-v1.json and contracts/rules-bruno for the proposed interface.
+
+- P14 and T19 · Tested read-only roles, offline review, conflicts, retry, invalid inputs, null versus zero caps, year rollover and fund isolation with fixtures.
+- R2, T4 and T22 · Pending provider checks for server-side authorization, IST boundary, durable idempotency and unchanged historical charges and loan rates. No Financial tables or service code changed.
+
+Root Maven verify, TypeScript, 12 Node tests, 30 Jest tests and Android export passed. Both Bruno examples passed against a loopback fixture. Two opt-in onboarding and demo tests were skipped. No physical device or end-to-end Financial rules verification.

@@ -1,3 +1,4 @@
+import type { RuleSnapshot, RuleChange, RuleVersion } from "./rules";
 import type { Fund } from "../../api";
 
 export type Dashboard = { cashPaise: string; totalPaise: string; duesPaise: string };
@@ -30,6 +31,12 @@ export function createFundClient(fundId: string, send: Transport) {
 
   return {
     close() { active = false; },
+    rules: () => call<RuleSnapshot>("/rules"),
+    scheduleRules: (body: RuleChange, key: string) => call<RuleVersion>("/rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      body: JSON.stringify(body),
+    }),
     dashboard: () => call<Dashboard>("/dashboard"),
     payments: () => call<{ items: Payment[] }>("/payments"),
     ledger: () => call<{ items: Entry[] }>("/ledger"),
