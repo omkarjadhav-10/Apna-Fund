@@ -827,3 +827,72 @@ other officer, confirm and compare posted cash and the ledger.
 All 42 Financial tests and 28 loopback Bruno requests passed. The
 PostgreSQL upgrade check retained a legacy UPI payment and its reference
 validation. The cash tests use the dedicated Fund lookup fixture.
+
+## B2-O6 · Financial penalty waivers
+
+Omkar · P04 Waiver and Waived (frames 53 and 81), based on #35.
+`POST /api/v1/funds/{fundId}/charges/{chargeId}/waive` uses the Identity
+bearer and a UUID Idempotency-Key. The body carries a nonblank reason of
+up to 255 characters and can include amountPaise as a positive decimal
+string. Omit the amount to waive the full unpaid penalty at the time of
+approval. An approval only reduces unpaid assessed penalties. Previously
+paid amounts remain in the journal.
+
+A 200 receipt includes the waiver id, chargeId, amountPaise for this
+waiver, waivedPaise for the cumulative amount, remainingPaise, status,
+reason and waivedOn. Keep the same key after an unknown outcome.
+Replay returns the original receipt even after further waivers. A new
+request for an already settled or non-penalty charge gives
+409 CHARGE_NOT_WAIVABLE. A request above the unpaid balance gives
+409 WAIVER_EXCEEDS_DUE with no partial change. Confirmed cash and
+contribution or interest assessments have separate decision paths.
+
+`GET /api/v1/funds/{fundId}/charges?month=YYYY-MM` returns the fund's
+charges for that cycle in date and ID order. Each charge includes paid,
+waived and remaining paise, and its waiver reasons with dates. All Active
+members of the named Live fund can read the reasons. Responses are
+uncached and omit approver and actor identifiers.
+
+### Roles and Fund handoff
+
+The Admin may waive another Active member's penalty. The Vice Admin may
+waive the Admin's penalty. Financial checks the actor, fund and effective
+roster through the existing Live access lookup. Foreign or ineligible
+resources return generic 404. A self-waiver or an ordinary member's
+decision returns 403.
+
+For a Vice Admin decision, Financial also calls
+`GET /internal/v1/funds/{fundId}/waiver-member?actorId={actorId}&membershipId={membershipId}&on={date}`.
+Fund must validate the Financial bearer and delegated actor JWT in
+X-Actor-Token. Return fundId, membershipId, on, role, status, fundStatus
+and rosterVersion for the in-fund target. Financial requires an Active
+Admin in the Live fund at the same roster version. Unknown targets
+return generic 404. Mismatched versions return 409 and unavailable
+verification gives 503. This lookup is a proposed Fund boundary and uses
+an HTTP double in the Financial suite. Gateway and Android routing
+remain separate integration tasks.
+
+### Accounting
+
+| Partial waiver fixture in paise | Cash | Principal | Paid penalty | Waived penalty | Unpaid penalty | Reserves | Advance | Residual | Settlement |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before approval | 0 | 0 | 1000 | 0 | 4000 | 0 | 0 | 0 | 0 |
+| After approving 2000 | 0 | 0 | 1000 | 2000 | 2000 | 0 | 0 | 0 | 0 |
+| After waiving the rest | 0 | 0 | 1000 | 4000 | 0 | 0 | 0 | 0 | 0 |
+
+The fixture starts with a partly paid charge to exercise the outstanding
+limit. Financial locks the fund account and commits the audit, updated
+charge and replay receipt together. The waiver has no receipt allocation,
+ledger entry or cash movement. The reconciliation invariant is checked
+before commit. Daily jobs include waivers effective on their IST business
+date and preserve prior assessments. Gross assessments remain the cap
+basis. The approval date comes from the server.
+
+Run the existing Financial Maven verify command with Docker, plus
+`python contracts/check.py --bru`. T11/T12 replay patterns, T20 rollback
+and concurrent approval, T23 access isolation and T17 paid-date
+coverage are exercised. Use the Fund boundary above for the first
+cross-service check and compare member-visible reasons after a replay.
+
+All 46 Financial tests passed on disposable PostgreSQL 17, along with
+28 Bruno requests across the existing regression collections.

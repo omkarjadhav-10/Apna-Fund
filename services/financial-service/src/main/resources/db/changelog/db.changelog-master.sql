@@ -347,3 +347,20 @@ DROP INDEX one_payment_posting_per_kind;
 CREATE UNIQUE INDEX one_payment_posting_per_kind
     ON ledger_entries(fund_id, source_id, entry_type)
     WHERE source_type='PAYMENT' AND entry_type IN ('CONTRIBUTION','INTEREST','PENALTY','ADVANCE_IN');
+
+--changeset omkar:b2-o6-01 dbms:postgresql
+CREATE TABLE waivers (
+    id uuid PRIMARY KEY,
+    fund_id uuid NOT NULL,
+    charge_id uuid NOT NULL,
+    amount bigint NOT NULL CHECK (amount > 0),
+    reason text NOT NULL CHECK (char_length(btrim(reason)) BETWEEN 1 AND 255),
+    approved_by_membership_id uuid NOT NULL,
+    approved_role text NOT NULL CHECK (approved_role IN ('ADMIN','VICE_ADMIN')),
+    business_date date NOT NULL,
+    recorded_at timestamptz NOT NULL,
+    FOREIGN KEY (fund_id, id) REFERENCES operations(fund_id, id),
+    FOREIGN KEY (fund_id, charge_id) REFERENCES charges(fund_id, id)
+);
+CREATE INDEX waivers_charge_date ON waivers(fund_id, charge_id, business_date);
+GRANT SELECT, INSERT ON waivers TO financial_runtime;
