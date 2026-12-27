@@ -49,16 +49,85 @@ class OpeningBootstrap {
                 .defaultHeader("Authorization", "Bearer " + token).build();
     }
 
-    Receipt prepare(UUID fund, UUID actor, String jwt, LocalDate today) {
-        long version = db.sql("""
-                SELECT f.roster_version FROM funds f
+    record Member(UUID membershipId, long rosterVersion) {}
+    record Target(UUID sealId, UUID openingBatchId, long batchVersion, long rosterVersion) {}
+    record Verified(UUID fundId, UUID sealId, UUID openingBatchId, long batchVersion, long rosterVersion) {}
+    record Live(UUID fundId, String status) {}
+
+    private static final String AUTHORIZED = """
+                FROM setup_requests s JOIN memberships m ON m.fund_id = s.fund_id AND m.user_id = s.actor_id
+                WHERE s.fund_id = f.id AND s.actor_id = :actor AND m.role = 'ADMIN' AND m.status = 'ACTIVE'
+                  AND m.active_from <= :today AND (m.ended_on IS NULL OR m.ended_on > :today)
+                """;
+
+    private record State(String status, long roster, UUID key, Target target) {}
+
+    private State state(UUID fund, UUID actor, LocalDate today) {
+        return db.sql("""
+                SELECT status, roster_version, activation_key, opening_seal, opening_batch, opening_version, opening_roster
+                FROM funds f WHERE id = :fund AND EXISTS (SELECT 1
+                """ + AUTHORIZED + ")").param("actor", actor).param("today", today).param("fund", fund)
+                .query((r, i) -> new State(r.getString(1), r.getLong(2), r.getObject(3, UUID.class),
+                        new Target(r.getObject(4, UUID.class), r.getObject(5, UUID.class), r.getLong(6), r.getLong(7))))
+                .optional().orElseThrow(FundController.Missing::new);
+    }
+
+    Live activate(UUID fund, UUID actor, UUID key, Target target, java.time.Clock clock) {
+        State before = state(fund, actor, LocalDate.now(clock));
+        if (target.sealId == null || target.openingBatchId == null || target.batchVersion < 2 || target.rosterVersion < 1)
+            throw new Failure(422);
+        if ("SETUP".equals(before.status)) {
+            if (target.rosterVersion != before.roster) throw new Failure(409);
+            verify(fund, target);
+            // Recheck authorization and roster in the same write. No locks held during REST.
+            db.sql("""
+                    UPDATE funds f SET status = 'LIVE', activation_key = :key, opening_seal = :seal,
+                        opening_batch = :batch, opening_version = :version, opening_roster = :roster
+                    WHERE id = :fund AND status = 'SETUP' AND roster_version = :roster AND EXISTS (SELECT 1
+                    """ + AUTHORIZED + ")").param("actor", actor).param("today", LocalDate.now(clock))
+                    .param("fund", fund).param("key", key).param("seal", target.sealId)
+                    .param("batch", target.openingBatchId).param("version", target.batchVersion)
+                    .param("roster", target.rosterVersion).update();
+        }
+        State after = state(fund, actor, LocalDate.now(clock));
+        if (!"LIVE".equals(after.status) || !key.equals(after.key) || !target.equals(after.target))
+            throw new Failure(409);
+        return new Live(fund, "LIVE");
+    }
+
+    private void verify(UUID fund, Target target) {
+        if (client == null) throw new Failure(503);
+        try {
+            var receipt = client.get().uri("/internal/v1/funds/{fund}/opening-seals/{seal}"
+                    + "?openingBatchId={batch}&batchVersion={version}&rosterVersion={roster}",
+                    fund, target.sealId, target.openingBatchId, target.batchVersion, target.rosterVersion)
+                    .retrieve().toEntity(Verified.class);
+            var expected = new Verified(fund, target.sealId, target.openingBatchId, target.batchVersion, target.rosterVersion);
+            if (receipt.getStatusCode().value() != 200 || !expected.equals(receipt.getBody())) throw new Failure(503);
+        } catch (RestClientResponseException ex) {
+            throw new Failure(switch (ex.getStatusCode().value()) {
+                case 404, 409, 422 -> 409;
+                default -> 503;
+            });
+        } catch (RestClientException ex) {
+            throw new Failure(503);
+        }
+    }
+
+    Member member(UUID fund, UUID actor, LocalDate today) {
+        return db.sql("""
+                SELECT m.id AS membership_id, f.roster_version FROM funds f
                 JOIN setup_requests s ON s.fund_id = f.id
                 JOIN memberships m ON m.fund_id = f.id AND m.user_id = s.actor_id
                 WHERE f.id = :fund AND s.actor_id = :actor AND f.status = 'SETUP'
                   AND m.role = 'ADMIN' AND m.status = 'ACTIVE'
                   AND m.active_from <= :today AND (m.ended_on IS NULL OR m.ended_on > :today)
                 """).param("fund", fund).param("actor", actor).param("today", today)
-                .query(Long.class).optional().orElseThrow(FundController.Missing::new);
+                .query(Member.class).optional().orElseThrow(FundController.Missing::new);
+    }
+
+    Receipt prepare(UUID fund, UUID actor, String jwt, LocalDate today) {
+        long version = member(fund, actor, today).rosterVersion;
         if (client == null) throw new Failure(503);
 
         // Commit before Financial calls back to Fund. Concurrent submissions share the winning key.

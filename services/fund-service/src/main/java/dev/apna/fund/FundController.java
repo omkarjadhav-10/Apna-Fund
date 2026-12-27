@@ -159,6 +159,21 @@ class FundController {
         return opening.prepare(fundId, user, jwt, LocalDate.now(clock));
     }
 
+    @GetMapping("/api/v1/funds/{fundId}/opening-member")
+    OpeningBootstrap.Member openingMember(@PathVariable UUID fundId,
+            @RequestHeader(value = "Authorization", defaultValue = "") String auth) {
+        if (!auth.startsWith("Bearer ")) throw new Denied();
+        return opening.member(fundId, actor(auth.substring(7)), LocalDate.now(clock));
+    }
+
+    @PostMapping("/api/v1/funds/{fundId}/go-live")
+    OpeningBootstrap.Live activate(@PathVariable UUID fundId,
+            @RequestHeader(value = "Authorization", defaultValue = "") String auth,
+            @RequestHeader("Idempotency-Key") UUID key, @RequestBody OpeningBootstrap.Target target) {
+        if (!auth.startsWith("Bearer ")) throw new Denied();
+        return opening.activate(fundId, actor(auth.substring(7)), key, target, clock);
+    }
+
     @ExceptionHandler(OpeningBootstrap.Failure.class)
     org.springframework.http.ResponseEntity<ErrorBody> openingFailed(OpeningBootstrap.Failure error) {
         return org.springframework.http.ResponseEntity.status(error.status)

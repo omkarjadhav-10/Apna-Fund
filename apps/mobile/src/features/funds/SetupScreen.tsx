@@ -99,7 +99,7 @@ export function SetupScreen({ token, existing, fundId, close }: {
       <Text accessibilityRole="header" style={[s.title, { flex: 0 }]}>
         {saved ? t.saved : existing ? t.rules : review ? t.review : t.create}
       </Text>
-      {finished && id && <Opening token={token} id={id} online={online} />}
+      {finished && id && <Opening start={review!.startDate} activated={() => close(true)} token={token} id={id} online={online} />}
       {review ? <Summary data={review} /> : <>
         <Field label={t.name} value={name} change={setName} />
         <Field label={t.date} value={date} change={setDate} />

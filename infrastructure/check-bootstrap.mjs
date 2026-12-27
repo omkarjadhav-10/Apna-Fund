@@ -33,7 +33,7 @@ function bruno(values) {
   const env = new URL(".local/" + randomUUID() + ".bru", root);
   const vars = Object.entries(values).map(([key, value]) => "  " + key + ": " + value);
   writeFileSync(env, ["vars {", ...vars, "}", ""].join("\n"), { flag: "wx", mode: 0o600 });
-  const requests = ["PrepareOpening.bru"];
+  const requests = [values.activationKey ? "GoLive.bru" : "PrepareOpening.bru"];
   try {
     execFileSync(process.execPath, [cli, "run", ...requests, "--env-file", fileURLToPath(env)], {
       cwd: new URL("contracts/b1-bruno/", root), stdio: "inherit", timeout: 120000,
@@ -85,10 +85,61 @@ try {
     assert.equal(draft.differencePaise, "0");
     await call(status, other, 404);
     await call(root + "/dashboard", owner, 404);
+    if (suffix === "A" && process.argv.includes("--live")) await activate(root, owner, other, draft);
     console.log("Recovered isolated draft", fund.id, receipt.openingBatchId);
   }
   assert.equal(ids.size, 4);
   await call("/api/v1/funds/00000000-0000-0000-0000-000000000001/prepare-opening", owner, 404, {});
 } finally {
   for (const refreshToken of sessions) await call("/api/v1/auth/logout", null, 204, { refreshToken });
+}
+
+async function activate(root, owner, other, draft) {
+  const path = root + "/opening-balances";
+  const batch = path + "/" + draft.openingBatchId;
+  const live = root + "/go-live";
+  await call(root + "/opening-member", other, 404);
+  const { membershipId, rosterVersion } = await call(root + "/opening-member", owner, 200);
+  const versions = batchVersion => ({ batchVersion, rosterVersion });
+  const entry = { ...versions(1), openingBatchId: draft.openingBatchId, cutoff: setup.startDate,
+    cashPaise: "399999", incomePaise: "0", expensesPaise: "0", residualPaise: "0",
+    members: [{ membershipId, joinedOn: setup.startDate, contributionsPaise: "1000000",
+      advancePaise: "0", incomeSharePaise: "0", unpaidDuesPaise: "0",
+      loans: [{ loanId: randomUUID(), dueDate: "2027-01-15", outstandingPaise: "600000", interestRateBps: 100 }] }] };
+  const write = (url, body, status = 200, key = randomUUID()) => call(url, owner, status, body, key);
+  assert.equal((await write(path, entry)).differencePaise, "-1");
+  await write(batch + "/seal", versions(2), 409);
+  const fixed = { ...entry, ...versions(2), cashPaise: "400000" };
+  const key = randomUUID();
+  assert.deepEqual(await write(path, fixed, 200, key), await write(path, fixed, 200, key));
+  await call(batch, other, 404);
+  assert.deepEqual((await call(batch, owner, 200)).member, entry.members[0]);
+  await write(batch + "/seal", versions(3), 409);
+  await write(batch + "/confirm", versions(2), 409);
+  await write(batch + "/confirm", versions(3));
+  await write(batch + "/seal", versions(3));
+  const sealed = await call(path, owner, 200);
+  assert.equal(sealed.status, "SEALED");
+  assert.equal((await call(batch, owner, 200)).confirmed, true);
+  const intent = { ...versions(3), openingBatchId: draft.openingBatchId, sealId: sealed.sealId };
+  await call("/internal/v1/funds/" + draft.fundId + "/opening-seals/" + sealed.sealId, owner, 404);
+  await call(live, other, 404, intent, randomUUID());
+  await write(live, { ...intent, sealId: randomUUID() }, 409);
+  await write(live, { ...intent, batchVersion: 2 }, 409);
+  await write(live, { ...intent, rosterVersion: 2 }, 409);
+  await call(root + "/dashboard", owner, 404);
+  const operation = randomUUID();
+  const result = await write(live, intent, 200, operation);
+  assert.deepEqual(result, { fundId: draft.fundId, status: "LIVE" });
+  assert.deepEqual(await write(live, intent, 200, operation), result);
+  if (process.argv.includes("--bru")) bruno({ baseUrl: base + "/api/v1", issuerToken: owner,
+    fundId: draft.fundId, activationKey: operation, ...intent });
+  assert.ok((await call("/api/v1/funds?includeSetup=true", owner, 200)).items.some(
+    f => f.id === draft.fundId && !f.setup && f.role === "ADMIN"));
+  await write(live, { ...intent, batchVersion: 2 }, 409, operation);
+  const dashboard = await call(root + "/dashboard", owner, 200);
+  assert.equal(dashboard.cashPaise, "400000");
+  assert.equal(dashboard.totalPaise, "1000000");
+  await call(root + "/dashboard", other, 404);
+  console.log("Verified one opening baseline and replay", result);
 }

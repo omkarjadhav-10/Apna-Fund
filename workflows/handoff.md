@@ -707,3 +707,18 @@ After syncing #31, the default and packaged-Fund suites each passed all
 38 tests. The older Setup handoff fixture now uses the packaged Fund
 service for authorized Setup access. It still injects a stale roster
 for its refusal check. B2 daily roster access remains simulated.
+
+## B1-M6: Review opening balances and verify the seal before going live
+
+P02 · Opening balances 7:437, member 7:458, loan 7:486, balance check 7:506 and review 7:962.
+
+The Setup creator can enter rupees and loan rates, preview the difference, review their own saved figures, confirm, seal and then go live. Financial owns revisions, money, confirmations and seals. Fund checks the immutable receipt over private TLS against the fund, batch, roster and versions before conditionally switching to Live. No database locks during REST. No membership transitions or delegated consent.
+
+The current Setup flow has one active creator. Entry stops if the effective roster has multiple members. Correction retains the personal row and requires re-entry of aggregate totals because Financial only returns personal figures. Pending members remain pending.
+
+See contracts/go-live-v1.md and run infrastructure/check-bootstrap.mjs --live --bru with the gateway CA. Applies Fund migration 007. No new service credentials.
+
+Verification against c1686b9 with synthetic data
+- T20 imbalance and T12 replay scenarios through Compose and Bruno · One paisa short, missing confirmation, stale batch or roster, wrong seal and outsider access blocked. After correction and replay the dashboard showed 400000 paise cash and 1000000 total with 600000 on loan. Existing demo retained one 70000 paise contribution and zero dues.
+- T19 mobile coverage · Offline controls and unknown outcomes checked with mocks. TypeScript, 11 Node tests, 23 Jest tests and Android export passed. One opt-in test skipped.
+- Root Maven verify, clean Fund SQL schema, local Liquibase upgrade and contract fixtures passed. Financial was packaged separately and exercised via HTTPS. Its standalone Testcontainers suite was not rerun. Mangesh owns physical device and two-session verification in M7.
