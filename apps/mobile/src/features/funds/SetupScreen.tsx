@@ -10,7 +10,7 @@ import { displayRules, initialRules, labels as t, prepare, type Rules, type Setu
 
 const keys = Object.keys(initialRules) as (keyof Rules)[];
 
-function Field({ label, value, change, numeric = false }: {
+export function Field({ label, value, change, numeric = false }: {
   label: string; value: string; change: (value: string) => void; numeric?: boolean;
 }) {
   return <View style={{ gap: 6 }}>

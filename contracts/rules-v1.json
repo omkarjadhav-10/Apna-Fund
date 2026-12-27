@@ -1,0 +1,54 @@
+{
+  "read": {
+    "fundId": "00000000-0000-0000-0000-000000000001",
+    "nextEffectiveFrom": "2027-01-01",
+    "current": {
+      "version": 2,
+      "effectiveFrom": "2026-07-01",
+      "monthlyContributionPaise": "70000",
+      "rules": {
+        "interestRateBps": 100,
+        "loanLimitPaise": "1000000",
+        "maxLoanMonths": 12,
+        "deadlineDay": 10,
+        "graceDays": 2,
+        "dailyPenaltyPaise": "5000",
+        "monthlyPenaltyCapPaise": null
+      }
+    },
+    "scheduled": null
+  },
+  "request": {
+    "expectedVersion": 2,
+    "effectiveFrom": "2027-01-01",
+    "monthlyContributionPaise": "80050",
+    "rules": {
+      "interestRateBps": 125,
+      "loanLimitPaise": "1000000",
+      "maxLoanMonths": 12,
+      "deadlineDay": 10,
+      "graceDays": 2,
+      "dailyPenaltyPaise": "5000",
+      "monthlyPenaltyCapPaise": "25000"
+    }
+  },
+  "scheduled": {
+    "version": 3,
+    "effectiveFrom": "2027-01-01",
+    "monthlyContributionPaise": "80050",
+    "rules": {
+      "interestRateBps": 125,
+      "loanLimitPaise": "1000000",
+      "maxLoanMonths": 12,
+      "deadlineDay": 10,
+      "graceDays": 2,
+      "dailyPenaltyPaise": "5000",
+      "monthlyPenaltyCapPaise": "25000"
+    }
+  },
+  "conflict": {
+    "code": "STALE_VERSION",
+    "message": "Refresh fund rules.",
+    "traceId": "00000000-0000-4000-8000-000000000002"
+  }
+}

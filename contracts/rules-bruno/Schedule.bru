@@ -1,0 +1,45 @@
+meta {
+  name: Schedule next month in a synthetic Live fund
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/funds/{{fundId}}/rules
+  auth: bearer
+  body: json
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+headers {
+  Idempotency-Key: {{requestKey}}
+}
+
+body:json {
+  {
+    "expectedVersion": {{expectedVersion}},
+    "effectiveFrom": "{{nextMonth}}",
+    "monthlyContributionPaise": "80050",
+    "rules": {
+      "interestRateBps": 125,
+      "loanLimitPaise": "1000000",
+      "maxLoanMonths": 12,
+      "deadlineDay": 10,
+      "graceDays": 2,
+      "dailyPenaltyPaise": "5000",
+      "monthlyPenaltyCapPaise": "25000"
+    }
+  }
+}
+
+tests {
+  test("Schedules a new version for the next cycle", () => {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().version).to.be.above(Number(bru.getEnvVar("expectedVersion")));
+    expect(res.getBody().effectiveFrom).to.equal(bru.getEnvVar("nextMonth"));
+    expect(res.getBody().monthlyContributionPaise).to.equal("80050");
+  });
+}

@@ -32,3 +32,20 @@ test("format paise without floating point", () => {
   assert.equal(rupees("70000"), "₹700");
   assert.equal(rupees("10000001"), "₹1,00,000.01");
 });
+
+test("P14 rules are scoped to the selected fund and replay the same version and key", async () => {
+  const sent = [];
+  const client = createFundClient("circle", async (path, options) => sent.push([path, options]));
+  const body = { expectedVersion: 2, effectiveFrom: "2027-01-01" };
+  await client.rules();
+  await client.scheduleRules(body, "intent");
+  await client.scheduleRules(body, "intent");
+  assert.equal(sent[0][0], "/funds/circle/rules");
+  assert.deepEqual(sent[1], sent[2]);
+  assert.equal(sent[1][0], sent[0][0]);
+  assert.equal(sent[1][1].method, "POST");
+  assert.equal(sent[1][1].headers["Idempotency-Key"], "intent");
+  assert.deepEqual(JSON.parse(sent[1][1].body), body);
+  client.close();
+  await assert.rejects(client.rules(), /inactive/);
+});

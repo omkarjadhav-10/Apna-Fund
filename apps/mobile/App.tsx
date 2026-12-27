@@ -4,6 +4,7 @@ import { BackHandler } from "react-native";
 import { InvitationScreen } from "./src/features/funds/InvitationScreen";
 import { OfflineMembers } from "./src/features/funds/OfflineMembers";
 import { invitations, offline } from "./src/features/funds/invitationText";
+import { LiveRules } from "./src/features/funds/LiveRules";
 import { SetupScreen } from "./src/features/funds/SetupScreen";
 import { labels } from "./src/features/funds/setup";
 import { FundHome } from "./src/features/home/FundHome";
@@ -123,6 +124,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
         <Text style={s.brand}>{en.home}</Text>
         <Text accessibilityRole="header" style={s.heading}>{fund.name}</Text>
         <FundHome fundId={fund.id} client={client} role={fund.role} />
+        <LiveRules fundId={fund.id} client={client} role={fund.role} />
         <Button label={en.switchFund} onPress={switchFund} />
         <Button label={en.signOut} onPress={signOut} secondary />
       </ScrollView>
