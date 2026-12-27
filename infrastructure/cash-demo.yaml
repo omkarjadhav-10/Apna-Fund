@@ -1,0 +1,17 @@
+# Disposable synthetic cash test. Use a separate Compose project and POSTGRES_PORT.
+services:
+  fund-service:
+    ports: !override ["127.0.0.1:18082:8082"]
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:TieredStopAtLevel=1 -Xmx192m"
+  gateway:
+    ports: !override ["127.0.0.1:18080:8080"]
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:TieredStopAtLevel=1 -Xmx192m"
+  identity-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      JAVA_TOOL_OPTIONS: "-XX:TieredStopAtLevel=1 -Xmx192m"
+  financial-service:
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:TieredStopAtLevel=1 -Xmx192m"

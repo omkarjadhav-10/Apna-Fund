@@ -1,0 +1,17 @@
+export const cash = {
+  memberCode: "Your member code", receiptCode: "Receipt",
+  title: "Cash payments", record: "Record cash", payer: "Paid by", amount: "Cash received (₹)",
+  date: "Date received (YYYY-MM-DD)", next: "Check details", confirm: "Acknowledge cash",
+  dispute: "Dispute amount", reason: "Reason for dispute", send: "Send dispute", cancel: "Cancel",
+  offline: "Offline member", you: "You", close: "Close", pending: "Waiting for acknowledgement",
+  disputed: "Disputed", recorded: "Cash recorded. It will appear in the ledger after independent acknowledgement.",
+  confirmed: "Cash acknowledged", held: "Dispute saved. The amount stays out of the ledger.",
+  none: "No cash payments to review.", retry: "Retry same request", busy: "Saving…",
+  fallback: "Seven days have passed since recording. You can acknowledge this unanswered payment.",
+  check: "Check the member, amount and actual payment date before continuing.",
+  invalid: "Enter a positive amount with up to two decimal places and a valid date through today.",
+  invalidReason: "Enter a reason of 1 to 255 characters on one line.",
+  rejected: "Check the member, date and your permissions. Refresh before trying again.",
+  unknown: "We couldn’t verify the result. Retry this request to check it without submitting twice.",
+  changed: "This payment changed. Check its latest status.",
+};

@@ -986,6 +986,33 @@ Pending members can open their own read-only quote from My Funds. The mobile cli
 
 One fresh-volume payment test was skipped. Native boundaries were simulated for the two-session test. Financial was packaged and exercised through Compose without rerunning its standalone Testcontainers suite. No device or real Google login test.
 
+## B2-M3: Record and independently review cash dues
+
+P05/P06 · Check cash 4:218, Offline cash 5:498 and Cash 7:39. Integrates the B2-O5 cash handoff.
+
+Fund now checks delegated membership, service identity, current authority, dated links and the paid-date roster. The public list limits ordinary members to their own row. The gateway routes cash disputes to Financial and keeps the dated lookup private. No Financial service or schema changes.
+
+The Cash payments screen in Live funds supports recording, review, acknowledgement and disputes separately from UPI. A member can compare their code with the recorder's selection. An unresolved retry retains the original key and request while the selected fund remains mounted. Financial rechecks permissions and posts the receipt.
+
+- T11/T12 · A fresh isolated PostgreSQL 17 and four services verified no self-review, no posting after dispute, rejection of unknown payers and dates before membership, changed-input conflicts and identical confirmation replay. ₹750 left ₹0 cash while pending. Approval produced ₹700 contribution and ₹50 advance on the actual payment date, ₹750 total, ₹0 dues. Replay left both ledger IDs unchanged. Bruno checked visibility before acknowledgement.
+- T19/T25 · Mobile tests cover offline decisions, lost responses, officer separation and fallback exactly seven days from recording. Linked payer exercised against real services. Vice Admin and offline officer combinations used fixtures.
+- See contracts/B2-M3.md for the separate Compose project and verification steps. Both temporary stacks are stopped with their volumes retained. The original demo retained one ₹700 contribution and zero dues.
+
+Root Maven verify, TypeScript, 13 Node tests, 39 Jest tests and Android export passed. Two opt-in demo tests skipped. No physical device run or standalone Financial Testcontainers rerun. Financial was packaged separately and tested over HTTPS.
+
+## B2-M4: Add monthly charge history and reviewed penalty waivers
+
+Integrates B2-O6 with Fund Home > Monthly charges (P04 frames 53 / 7:240 and 81 / 7:814, R14). Members can review monthly amounts and dated public reasons. Admins can waive another active member's penalty. Vice Admins can waive only the Admin's penalty. Review the exact amount or waive the full remaining balance at approval.
+
+The gateway publishes GET charges and POST waive. The private Fund lookup verifies both service and actor credentials and reads the target role and roster version together. Financial owns authorization at commit, idempotency and money. No changes to Financial or production schemas.
+
+Verification (T4, T12, T19, T20, T23)
+- Root Maven verify and Financial packaging. TypeScript, 14 Node tests and 42 Jest tests passed.
+- Isolated PostgreSQL and four services with synthetic local identities. Checked self/role denials, invalid reason, non-penalty, excessive amount, partial and full approval, changed payload, retry after settlement, member history via Bruno, unchanged ledger and zero cash. Repeated the API checks successfully. See contracts/B2-M4.md.
+- Default demo verified separately with one 70000-paise contribution and zero dues.
+
+Android export passed. The focused waiver suite passed after allowing 15 seconds for the render/reopen test. Two opt-in demo suites, physical-device checks and the standalone Financial test suite were not run. An uncertain approval keeps its original key in memory for this fund session. After leaving the fund or restarting, check history before submitting again.
+
 ## B2-O8 · Financial end-to-end verification and handoff
 
 Omkar · Based on #38 and verified with the B2-M2 catch-up provider from #39. Covers P04 Home, Balances and
@@ -1046,8 +1073,8 @@ both income shares and leaves the 2000 waiver in effect.
 | Gate | Status and next owner |
 | --- | --- |
 | Scheduled work with a live Fund provider | Blocked. Mangesh owns the dated `daily-roster` provider and calendar integration. Verify that the scheduler emits eligible IST dates in order, skips Setup funds and resumes missed dates with the correct roster. |
-| Cash and waiver eligibility with live memberships | Blocked. Mangesh owns `cash-payer` and `waiver-member`. Omkar reruns the Financial checks against those endpoints when available, including historical paid-date visibility and officer scope. |
-| Gateway and two Android sessions | The B2-M2 handoff records catch-up gateway and simulated app coverage. For charge and waiver, cash dispute and reversal, Mangesh owns the remaining gateway routes. The broader two-session checks for role changes, offline controls and refreshed balances await client integration. |
+| Cash and waiver eligibility with live memberships | The B2-M3 and B2-M4 handoffs record live Fund coverage for the dated cash-payer lookup and waiver-member eligibility. The Financial test suite exercises the same boundaries using fixtures. |
+| Gateway and two Android sessions | B2-M2 through B2-M4 record local gateway and simulated app checks for catch-up, cash and waivers. Reversal routing and the physical two-session checks for role changes, offline controls and refreshed balances remain open. |
 | Concurrent role changes and historical corrections | Open. Fund operation permits are needed to verify role changes during a posting. Omkar should repeat the Financial checks with permits and with the final rules for spent advances and already settled members. |
 
 ### Run record
