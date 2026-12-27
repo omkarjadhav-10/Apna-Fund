@@ -64,6 +64,22 @@ class GatewayTest {
     }
 
     @Test
+    void catchUpPublishesOnlyTheFinancialRead() {
+        String id = "00000000-0000-0000-0000-000000000001";
+        for (String path : java.util.List.of("/api/v1/funds/" + id + "/catch-up",
+                "/internal/v1/funds/" + id + "/catch-up-access")) {
+            for (HttpMethod method : java.util.List.of(HttpMethod.GET, HttpMethod.POST)) {
+                var exchange = MockServerWebExchange.from(MockServerHttpRequest.method(method, path));
+                var matched = routes.getRoutes().filterWhen(route -> route.getPredicate().apply(exchange))
+                        .map(route -> route.getId()).collectList().block(Duration.ofSeconds(5));
+                if (path.startsWith("/api/") && method == HttpMethod.GET)
+                    assertThat(matched).containsExactly("financial-read");
+                else assertThat(matched).isEmpty();
+            }
+        }
+    }
+
+    @Test
     void profileRequiresAuthenticationEvenWithSpoofedActor() {
         client.get().uri("/api/v1/me").header("X-Actor-Id", "00000000-0000-0000-0000-000000000003")
                 .exchange().expectStatus().isUnauthorized();

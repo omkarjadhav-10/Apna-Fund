@@ -50,7 +50,7 @@ test("Member accepts once and sees pending status without payment access", async
   await screen.findByText(text.pending);
   expect(acceptInvitation).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(text.invite)).toBeNull();
-  expect(screen.queryByRole("button", {name: /First/})).toBeNull();
+  expect(screen.queryByRole("button", {name: /^First/})).toBeNull();
   expect(screen.queryByText("View ledger")).toBeNull();
 });
 

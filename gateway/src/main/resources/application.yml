@@ -74,7 +74,7 @@ spring:
               uri: ${FINANCIAL_URL:https://localhost:8083}
               predicates:
                 - Method=GET
-                - Path=/api/v1/funds/{fundId}/dashboard,/api/v1/funds/{fundId}/payments,/api/v1/funds/{fundId}/ledger,/api/v1/funds/{fundId}/opening-balances,/api/v1/funds/{fundId}/opening-balances/{id},/api/v1/funds/{fundId}/rules
+                - Path=/api/v1/funds/{fundId}/dashboard,/api/v1/funds/{fundId}/catch-up,/api/v1/funds/{fundId}/payments,/api/v1/funds/{fundId}/ledger,/api/v1/funds/{fundId}/opening-balances,/api/v1/funds/{fundId}/opening-balances/{id},/api/v1/funds/{fundId}/rules
             - id: financial-write
               uri: ${FINANCIAL_URL:https://localhost:8083}
               predicates:

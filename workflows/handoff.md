@@ -973,3 +973,15 @@ above.
 
 All 51 Financial tests passed on disposable PostgreSQL 17, along with
 28 existing Bruno regression requests.
+
+## B2-M2: Show pending members their catch-up contribution history
+
+P03 · My Funds 5:131 and Catch-up 7:684. Implements the Fund and gateway handoff from B2-O3.
+
+Pending members can open their own read-only quote from My Funds. The mobile client requests today's IST date, checks fund and date scope and validates exact paise and continuous monthly coverage before display. The private Fund lookup verifies both the service bearer and delegated Identity subject. Financial owns quote calculation. This change does not collect payment, activate memberships or alter the active roster.
+
+- T3 and T18 · March ₹1,500 and November ₹6,500 checked with fixtures. The real December quote returned ₹3,000 plus ₹4,200 for ₹7,200 and replayed unchanged. The local joining date is December 10, so the live service correctly refused November.
+- T19 and T23 · Offline, incomplete history and lost access tested. The real gateway denied outsiders, active members, Setup access and the private route. Direct checks rejected invalid service credentials, missing delegation and subject mismatch.
+- Root Maven verify, TypeScript, 12 Node tests, 35 Jest tests including two local app sessions, Android export and three Bruno checks passed. The demo retained its single ₹700 contribution and zero dues. See contracts/B2-M2.md and run infrastructure/check-bootstrap.mjs --live --catch-up --bru.
+
+One fresh-volume payment test was skipped. Native boundaries were simulated for the two-session test. Financial was packaged and exercised through Compose without rerunning its standalone Testcontainers suite. No device or real Google login test.

@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from "react-native";
 import { BackHandler } from "react-native";
 import { InvitationScreen } from "./src/features/funds/InvitationScreen";
+import { CatchUp } from "./src/features/funds/CatchUp";
+import { catchUp } from "./src/features/funds/catchUpText";
 import { OfflineMembers } from "./src/features/funds/OfflineMembers";
 import { invitations, offline } from "./src/features/funds/invitationText";
 import { LiveRules } from "./src/features/funds/LiveRules";
@@ -21,6 +23,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
   const [token, setToken] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [showProfile, setShowProfile] = useState(false);
+  const [pending, setPending] = useState<Fund | null>(null);
   const [people, setPeople] = useState<Fund | null>(null);
   const [invite, setInvite] = useState<Fund | "accept" | null>(null);
   const [draft, setDraft] = useState<"new" | Fund | null>(null);
@@ -96,6 +99,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
   }, [selection]);
 
   async function signOut() {
+    setPending(null);
     setPeople(null);
     setInvite(null);
     setShowProfile(false);
@@ -152,6 +156,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
           </>}
           {!error && <Button label={labels.create} onPress={() => setDraft("new")} />}
           {!error && <Button secondary label={invitations.accept} onPress={() => setInvite("accept")} />}
+          {pending && <CatchUp key={pending.id} token={token} fund={pending} close={() => setPending(null)} />}
           {people && <OfflineMembers token={token} fund={people} close={() => setPeople(null)} />}
           {invite && <InvitationScreen token={token} fund={invite === "accept" ? undefined : invite}
             close={refresh => {
@@ -171,6 +176,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
                 <Text style={s.name}>{fund.name}</Text>
                 <Text style={s.brand}>{invitations.pending}</Text>
                 <Text style={s.text}>{invitations.pendingHint}</Text>
+                <Button secondary label={catchUp.view} context={fund.name} onPress={() => setPending(fund)} />
               </> : <>
                 <Pressable accessibilityRole="button" style={s.stack} onPress={() => select(fund)}>
                   <Text style={s.name}>{fund.name}</Text>
