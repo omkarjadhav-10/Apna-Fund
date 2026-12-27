@@ -179,18 +179,22 @@ class DailyJobs {
     // 0 has no overdue principal dues, 1 assesses, 2 waits for a covering payment.
     private int penaltyState(UUID fund, UUID member, LocalDate date, boolean capped) {
         var dues = db.query("""
-            SELECT c.type,c.cycle_month,c.waived_amount,
+            SELECT c.type,c.cycle_month,c.waived_amount, coalesce(w.total,0),
                 c.amount - coalesce((SELECT sum(x.amount) FROM payment_allocations x
                     JOIN payments p ON (p.fund_id,p.id)=(x.fund_id,x.payment_id)
                     WHERE x.fund_id=c.fund_id AND x.charge_id=c.id AND p.status='CONFIRMED' AND p.paid_on<?),0)
                 - coalesce((SELECT sum(x.amount) FROM advance_applications x
-                    WHERE x.fund_id=c.fund_id AND x.charge_id=c.id AND x.business_date<=?),0) AS due
-            FROM charges c WHERE c.fund_id=? AND c.membership_id=? AND c.charge_date<=?
+                    WHERE x.fund_id=c.fund_id AND x.charge_id=c.id AND x.business_date<=?),0)
+                - coalesce(w.effective,0) AS due
+            FROM charges c LEFT JOIN LATERAL (
+                SELECT sum(amount) AS total, sum(amount) FILTER (WHERE business_date<=?) AS effective
+                FROM waivers WHERE fund_id=c.fund_id AND charge_id=c.id
+            ) w ON true WHERE c.fund_id=? AND c.membership_id=? AND c.charge_date<=?
                 AND c.type IN ('CONTRIBUTION','INTEREST','PENALTY')
             """, (rs, i) -> {
-                if (rs.getLong(3) != 0) throw conflict("POLICY_UNRESOLVED");
-                return new PenaltyDue(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getLong(4));
-            }, date, date, fund, member, date);
+                if (rs.getLong(3) != rs.getLong(4)) throw conflict("POLICY_UNRESOLVED");
+                return new PenaltyDue(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getLong(5));
+            }, date, date, date, fund, member, date);
         long overdue = 0;
         long coverage = 0;
         for (var due : dues) {

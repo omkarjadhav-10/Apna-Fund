@@ -90,6 +90,33 @@ class FundAccess {
         return payer;
     }
 
+    record WaiverMember(UUID fundId, UUID membershipId, LocalDate on, String role, String status,
+                        String fundStatus, long rosterVersion) {}
+
+    void requireAdminWaiverTarget(UUID fund, UUID membership, Jwt principal, LocalDate date, long version) {
+        WaiverMember member;
+        try {
+            member = client.get().uri("/internal/v1/funds/{fund}/waiver-member?actorId={actor}&membershipId={member}&on={date}",
+                    fund, principal.getSubject(), membership, date)
+                .headers(h -> h.setBearerAuth(serviceToken))
+                .header("X-Actor-Token", principal.getTokenValue())
+                .retrieve().body(WaiverMember.class);
+        } catch (HttpClientErrorException.NotFound | HttpClientErrorException.Forbidden denied) {
+            throw Problem.missing();
+        } catch (RestClientException failure) {
+            throw Problem.unavailable();
+        }
+        if (member == null || !fund.equals(member.fundId()) || !membership.equals(member.membershipId())
+                || !date.equals(member.on()) || member.role() == null || member.status() == null
+                || member.fundStatus() == null || member.rosterVersion() < 1)
+            throw Problem.unavailable();
+        if (member.rosterVersion() != version)
+            throw new Problem(409, "STALE_VERSION", "Refresh the Fund roster before approving this waiver.");
+        if (!"LIVE".equals(member.fundStatus()) || !"ACTIVE".equals(member.status())
+                || !"ADMIN".equals(member.role()))
+            throw new Problem(403, "FORBIDDEN", "The Vice Admin may waive only the Admin's penalty.");
+    }
+
     private final RestClient client;
     private final String serviceToken;
     private final JdbcTemplate db;
