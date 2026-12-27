@@ -735,3 +735,95 @@ Added an opt-in two-session walkthrough in apps/mobile/test/b1-demo.test.jsx and
 - TypeScript, 11 Node tests, 24 Jest tests and contract fixtures passed. The legacy fresh-volume contribution test was skipped to preserve the populated database. No backend or schema changes.
 
 Android · assembleDebug x86_64 succeeded. ADB installed the APK on a temporary read-only API 34 emulator. Metro bundled the app and React Native logged main startup. Android system ANRs, a framebuffer error and a null accessibility root prevented visual and touch verification. Metro also warned about manifest assets. Mangesh still needs the native two-device walkthrough on responsive devices. Live Google OAuth and the native secure store remain unverified.
+
+## B2-O5 · Financial cash payments
+
+Omkar · P05 and P06 · Check cash (12), Offline cash (39), Cash (44).
+Based on #32. Financial records the actual cash date and the server's
+recording time separately. Cash only enters the ledger after independent
+acknowledgement. Omkar owns the Financial endpoints. The gateway and
+mobile wire the contract in their own slices.
+
+### HTTP handoff
+
+Send the Identity bearer and one UUID Idempotency-Key per intent.
+POST /api/v1/funds/{fundId}/payments accepts the existing UPI body
+or a cash body with exactly these fields.
+
+```json
+{"method":"CASH","purpose":"DUES","amountPaise":"75000","paidOn":"2026-12-10","payerMembershipId":"00000000-0000-0000-0000-000000000012"}
+```
+
+An Admin records for a linked member. An Admin or Vice Admin may record
+for an active unlinked offline member. The server resolves the payer in
+the Fund and records the officer. A successful submission returns 201
+with id, status SUBMITTED and amountPaise. A retry with the same key and
+payload returns the original receipt. Changed input yields 409.
+
+POST /api/v1/funds/{fundId}/payments/{paymentId}/confirm takes an empty
+body. For a linked member, the payer acknowledges. The Vice Admin may
+acknowledge an unanswered record after seven full elapsed days from the
+server's recording time, independent of paidOn. This is the selected
+interpretation of the open day-seven cutoff. An Admin's own recorded
+payment needs the Vice Admin. Offline cash needs the other officer
+role and an independent actor. Current linked status controls review
+if the membership has been linked since recording.
+
+POST /api/v1/funds/{fundId}/payments/{paymentId}/dispute takes a reason of
+1–255 characters and an idempotency key. The assigned cash acknowledger
+can dispute instead of confirming. The payment remains DISPUTED with
+the actor, time and reason, and no ledger posting. A disputed record
+cannot be confirmed by the fallback. Resolution is a later decision.
+Both decision routes return 200 with the original amount, id and new
+status. A different key after a decision returns 409 ALREADY_DECIDED.
+
+GET /api/v1/funds/{fundId}/payments includes method CASH on cash records.
+The payer, recorder and officers see payerMembershipId,
+recordedByMembershipId and recordedAt, plus disputeReason when present.
+Other Active members see the amount, actual paid date and status.
+The UPI response retains its existing shape and reference masking.
+
+### Fund boundary
+
+The existing delegated Live access check supplies the recorder's or
+reviewer's current role. Financial also calls
+GET /internal/v1/funds/{fundId}/cash-payer?actorId={actorId}&membershipId={payerMembershipId}&on={date}
+with its service bearer and the original authenticated X-Actor-Token.
+Fund must authorize that actor for this member lookup within the same
+fund and return fundId, membershipId, on, fundStatus, status, offline
+and effectiveRoster. Use a Live fund, an Active membership, and the
+dated roster of Active memberships, including eligible offline records.
+The offline flag means unlinked on the requested date. The result
+contains no contact details. Unknown, unauthorized or foreign records
+return generic 404. A timeout, missing required data or unavailable
+provider yields 503. Current membership controls the decision and
+the paid-date roster determines income shares. The Fund endpoint is
+pending and the tests supply an HTTP double.
+
+### Accounting and verification
+
+| Contribution fixture in paise | Cash | Principal | Dues | Unused advance | Reserves | Residual | Settlement |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| After recording | 0 | 0 | 70000 | 0 | 0 | 0 | 0 |
+| After independent approval and retry | 75000 | 0 | 0 | 5000 | 0 | 0 | 0 |
+
+Confirmed cash first clears assessed penalties, then interest, then
+contributions, oldest first within each type. Income is split in whole
+paise over the paid-date roster and posting cash plus principal still
+reconciles. The ledger date is paidOn, while confirmedAt records review
+time. The tested 7200 paise partial receipt clears 5001 of penalties
+and 2199 of interest, with 7196 allocated as income shares and a four
+paise residual. The test verifies a later assessment remains unpaid.
+Cash for pending catch-up, late corrections and reversals use separate
+policies and posting paths.
+
+Run `./mvnw.cmd -o -f services/financial-service/pom.xml verify` and
+`python contracts/check.py --bru`. The Financial suite tests PostgreSQL 17
+with signed fixture JWTs, T11/T12 replay and concurrent confirmation,
+T20 rollback, T23 masking and T25 fallback and dispute. When the Fund
+lookup is ready, record a synthetic offline receipt, switch to the
+other officer, confirm and compare posted cash and the ledger.
+
+All 42 Financial tests and 28 loopback Bruno requests passed. The
+PostgreSQL upgrade check retained a legacy UPI payment and its reference
+validation. The cash tests use the dedicated Fund lookup fixture.

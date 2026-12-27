@@ -66,6 +66,7 @@ class SubmissionTest {
     static final String JOBS = UUID.randomUUID().toString();
     static final String INBOUND = UUID.randomUUID().toString();
     static volatile boolean setupIsLive;
+    static volatile boolean cashFixtureActive;
     static final AtomicInteger accessStatus = new AtomicInteger(200);
     static final HttpServer fund;
     static final JsonNode seed;
@@ -99,7 +100,17 @@ class SubmissionTest {
                 }
                 String delegated = exchange.getRequestHeaders().getFirst("X-Actor-Token");
                 if (status == 200 && !(reviewer ? ADMIN : MEMBER).equals(delegated)) status = 401;
-                byte[] body = JSON.writeValueAsBytes(status == 200 ? (reviewer ? admin : active) : Map.of());
+                JsonNode snapshot = reviewer ? admin : active;
+                if (cashFixtureActive && OUTSIDER.equals(delegated)
+                        && query.startsWith("actorId=" + value("outsiderId") + "&on=")
+                        && ("Bearer " + SERVICE).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                    status = accessStatus.get();
+                    var vice = (ObjectNode) active.deepCopy();
+                    vice.put("membershipId", CashAccessFixture.VICE).put("role", "VICE_ADMIN");
+                    ((com.fasterxml.jackson.databind.node.ArrayNode) vice.get("effectiveRoster")).add(CashAccessFixture.VICE);
+                    snapshot = vice;
+                }
+                byte[] body = JSON.writeValueAsBytes(status == 200 ? snapshot : Map.of());
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status, body.length);
                 exchange.getResponseBody().write(body);
@@ -277,7 +288,8 @@ class SubmissionTest {
         var reset = PG.execInContainer("psql", "-U", "financial_migration", "-d", "financial_db",
             "-v", "ON_ERROR_STOP=1", "-c", """
             TRUNCATE operations, opening_batches, fund_rules, deferred_penalties CASCADE;
-            DELETE FROM charges WHERE fund_id <> '00000000-0000-0000-0000-000000000001';
+            DELETE FROM charges WHERE fund_id <> '00000000-0000-0000-0000-000000000001'
+                OR type <> 'CONTRIBUTION';
             DELETE FROM fund_accounts WHERE fund_id <> '00000000-0000-0000-0000-000000000001';
             UPDATE fund_accounts SET cash=0, version=0;
             UPDATE charges SET paid_amount=0;
@@ -1607,6 +1619,202 @@ class SubmissionTest {
                 """, Long.class, id)).isEqualTo(85000L);
         } finally {
             fund.removeContext(roster);
+        }
+    }
+
+    @Test
+    void cashRecordedByAdminPostsOnlyAfterThePayerAcknowledges() throws Exception {
+        String fundId = value("fundId");
+        var body = Map.of("method", "CASH", "purpose", "DUES", "amountPaise", "75000",
+            "paidOn", "2026-12-11", "payerMembershipId", "00000000-0000-0000-0000-000000000012");
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(ADMIN);
+        headers.set("Idempotency-Key", UUID.randomUUID().toString());
+        var endpoint = "/api/v1/funds/" + fundId + "/payments";
+        try (var cash = new CashAccessFixture(fund)) {
+            var submitted = http.postForEntity(endpoint, new HttpEntity<>(body, headers), JsonNode.class);
+            assertThat(submitted.getStatusCode().value()).as(submitted.toString()).isEqualTo(201);
+            assertThat(http.postForEntity(endpoint, new HttpEntity<>(body, headers), JsonNode.class).getBody())
+                .isEqualTo(submitted.getBody());
+            String id = submitted.getBody().get("id").asText();
+            assertThat(db.queryForObject("select cash from fund_accounts where fund_id=?::uuid",
+                Long.class, fundId)).isZero();
+            var key = UUID.randomUUID().toString();
+            assertThat(confirm(ADMIN, fundId, id, key).getStatusCode().value()).isEqualTo(403);
+            var decisions = race(fundId, key, UUID.randomUUID().toString(), k -> confirm(MEMBER, fundId, id, k));
+            assertThat(decisions).extracting(d -> d.response().getStatusCode().value())
+                .containsExactlyInAnyOrder(200, 409);
+            var winner = decisions.stream().filter(d -> d.response().getStatusCode().is2xxSuccessful())
+                .findFirst().orElseThrow();
+            assertThat(ok(confirm(MEMBER, fundId, id, winner.key()))).isEqualTo(winner.response().getBody());
+            assertThat(db.queryForObject("select cash from fund_accounts where fund_id=?::uuid",
+                Long.class, fundId)).isEqualTo(75000L);
+            assertThat(db.queryForList("select amount from ledger_entries where fund_id=?::uuid order by amount",
+                Long.class, fundId)).containsExactly(5000L, 70000L);
+        }
+    }
+
+    private static final class CashAccessFixture implements AutoCloseable {
+        static final String MEMBER_ID = "00000000-0000-0000-0000-000000000012";
+        static final String ADMIN_ID = "00000000-0000-0000-0000-000000000013";
+        static final String VICE = "00000000-0000-0000-0000-000000000019";
+        static final String OFFLINE = "00000000-0000-0000-0000-000000000014";
+        private final HttpServer server;
+        private final com.sun.net.httpserver.HttpContext context;
+        boolean unavailable;
+
+        CashAccessFixture(HttpServer server) {
+            this.server = server;
+            cashFixtureActive = true;
+            context = server.createContext("/internal/v1/funds/" + value("fundId") + "/cash-payer", exchange -> {
+                var parts = exchange.getRequestURI().getQuery().split("&");
+                String actor = parts[0].substring("actorId=".length());
+                String membership = parts[1].substring("membershipId=".length());
+                String on = parts[2].substring("on=".length());
+                var headers = exchange.getRequestHeaders();
+                String token = Map.of(value("adminId"), ADMIN, value("memberId"), MEMBER,
+                    value("outsiderId"), OUTSIDER).getOrDefault(actor, "");
+                int status = 404;
+                if (List.of(MEMBER_ID, ADMIN_ID, OFFLINE, VICE).contains(membership)
+                        && ("Bearer " + SERVICE).equals(headers.getFirst("Authorization"))
+                        && token.equals(headers.getFirst("X-Actor-Token"))) status = unavailable ? 503 : 200;
+                byte[] body = JSON.writeValueAsBytes(status == 200 ? Map.of(
+                    "fundId", value("fundId"), "membershipId", membership, "on", on, "offline", OFFLINE.equals(membership),
+                    "status", "ACTIVE", "fundStatus", "LIVE",
+                    "effectiveRoster", List.of(MEMBER_ID, ADMIN_ID, VICE, OFFLINE)) : Map.of());
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+        }
+
+        @Override public void close() {
+            server.removeContext(context);
+            cashFixtureActive = false;
+        }
+    }
+
+    private ResponseEntity<JsonNode> recordCash(String token, String member, String key, String amount, String date) {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.set("Idempotency-Key", key);
+        return http.postForEntity("/api/v1/funds/" + value("fundId") + "/payments",
+            new HttpEntity<>(Map.of("method", "CASH", "purpose", "DUES", "amountPaise", amount,
+                "paidOn", date, "payerMembershipId", member), headers), JsonNode.class);
+    }
+
+    private ResponseEntity<JsonNode> disputeCash(String token, String id, String key, String reason) {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.set("Idempotency-Key", key);
+        return http.postForEntity("/api/v1/funds/" + value("fundId") + "/payments/" + id + "/dispute",
+            new HttpEntity<>(Map.of("reason", reason), headers), JsonNode.class);
+    }
+
+    @Test
+    void cashFallbackUsesSevenElapsedDaysAndLeavesDisputedRecordsUnposted() throws Exception {
+        try (var cash = new CashAccessFixture(fund)) {
+            String fundId = value("fundId"), key = UUID.randomUUID().toString();
+            String id = ok(recordCash(ADMIN, CashAccessFixture.MEMBER_ID, key, "70000", "2026-12-10"))
+                .get("id").asText();
+            assertThat(recordCash(ADMIN, CashAccessFixture.MEMBER_ID, key, "70001", "2026-12-10")
+                .getBody().path("code").asText()).isEqualTo("KEY_CONFLICT");
+            fixtureSql("UPDATE payments SET created_at='2026-12-04 06:30:01+00' WHERE id='" + id + "'");
+            assertThat(confirm(OUTSIDER, fundId, id, UUID.randomUUID().toString()).getStatusCode().value())
+                .isEqualTo(403);
+            fixtureSql("UPDATE payments SET created_at='2026-12-04 06:30:00+00' WHERE id='" + id + "'");
+            var disputeKey = UUID.randomUUID().toString();
+            var dispute = ok(disputeCash(MEMBER, id, disputeKey, "Receipt differs"));
+            assertThat(dispute.path("status").asText()).isEqualTo("DISPUTED");
+            assertThat(ok(disputeCash(MEMBER, id, disputeKey, "Receipt differs"))).isEqualTo(dispute);
+            assertThat(disputeCash(MEMBER, id, disputeKey, "Another reason").getBody().path("code").asText())
+                .isEqualTo("KEY_CONFLICT");
+            assertThat(confirm(OUTSIDER, fundId, id, UUID.randomUUID().toString()).getBody().path("code").asText())
+                .isEqualTo("ALREADY_DECIDED");
+            assertThat(db.queryForObject("SELECT cash FROM fund_accounts", Long.class)).isZero();
+            assertThat(db.queryForObject("SELECT count(*) FROM ledger_entries", Integer.class)).isZero();
+
+            String unanswered = ok(recordCash(ADMIN, CashAccessFixture.MEMBER_ID, UUID.randomUUID().toString(),
+                "70000", "2026-12-10")).get("id").asText();
+            fixtureSql("UPDATE payments SET created_at='2026-12-05 06:30:00+00' WHERE id='" + unanswered + "'");
+            String decision = UUID.randomUUID().toString();
+            assertThat(confirm(OUTSIDER, fundId, unanswered, decision).getStatusCode().value()).isEqualTo(403);
+            fixtureSql("UPDATE payments SET created_at='2026-12-04 06:30:00+00' WHERE id='" + unanswered + "'");
+            assertThat(ok(confirm(OUTSIDER, fundId, unanswered, decision)).path("status").asText())
+                .isEqualTo("CONFIRMED");
+            assertThat(db.queryForObject("SELECT cash FROM fund_accounts", Long.class)).isEqualTo(70000);
+        }
+    }
+
+    @Test
+    void cashOfflineRequiresTheOtherOfficerAndMasksForeignPayers() {
+        try (var cash = new CashAccessFixture(fund)) {
+            String fundId = value("fundId");
+            assertThat(recordCash(MEMBER, CashAccessFixture.OFFLINE, UUID.randomUUID().toString(), "1000", "2026-12-11")
+                .getStatusCode().value()).isEqualTo(403);
+            assertThat(recordCash(OUTSIDER, CashAccessFixture.MEMBER_ID, UUID.randomUUID().toString(),
+                "1000", "2026-12-11").getStatusCode().value()).isEqualTo(403);
+            assertHidden(recordCash(ADMIN, UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+                "1000", "2026-12-11"));
+            cash.unavailable = true;
+            assertThat(recordCash(ADMIN, CashAccessFixture.OFFLINE, UUID.randomUUID().toString(),
+                "1000", "2026-12-11").getStatusCode().value()).isEqualTo(503);
+            assertThat(db.queryForObject("SELECT count(*) FROM operations", Integer.class)).isZero();
+            cash.unavailable = false;
+            String viceRecord = ok(recordCash(OUTSIDER, CashAccessFixture.OFFLINE, UUID.randomUUID().toString(),
+                "1000", "2026-12-11")).get("id").asText();
+            String adminRecord = ok(recordCash(ADMIN, CashAccessFixture.OFFLINE, UUID.randomUUID().toString(),
+                "1000", "2026-12-11")).get("id").asText();
+            assertThat(confirm(OUTSIDER, fundId, viceRecord, UUID.randomUUID().toString()).getStatusCode().value())
+                .isEqualTo(403);
+            assertThat(confirm(ADMIN, fundId, adminRecord, UUID.randomUUID().toString()).getStatusCode().value())
+                .isEqualTo(403);
+            assertThat(confirm(MEMBER, fundId, viceRecord, UUID.randomUUID().toString()).getStatusCode().value())
+                .isEqualTo(403);
+            assertThat(ok(confirm(ADMIN, fundId, viceRecord, UUID.randomUUID().toString())).path("status").asText())
+                .isEqualTo("CONFIRMED");
+            assertThat(ok(confirm(OUTSIDER, fundId, adminRecord, UUID.randomUUID().toString())).path("status").asText())
+                .isEqualTo("CONFIRMED");
+            assertThat(db.queryForObject("SELECT cash FROM fund_accounts", Long.class)).isEqualTo(2000);
+            var masked = read(MEMBER, "payments").path("items").get(0);
+            assertThat(masked.path("method").asText()).isEqualTo("CASH");
+            assertThat(masked.has("upiRef")).isFalse();
+            assertThat(masked.has("payerMembershipId")).isFalse();
+            assertThat(read(ADMIN, "payments").path("items").get(0).path("payerMembershipId").asText())
+                .isEqualTo(CashAccessFixture.OFFLINE);
+        }
+    }
+
+    @Test
+    void cashReceiptSharesPaidDateIncomeAndRollsBackBeforeRetry() {
+        try (var cash = new CashAccessFixture(fund)) {
+            String fundId = value("fundId");
+            db.update("""
+                INSERT INTO charges(fund_id,membership_id,type,cycle_month,charge_date,amount,loan_id)
+                VALUES (?::uuid,?::uuid,'PENALTY','2026-12-01','2026-12-10',5001,NULL),
+                       (?::uuid,?::uuid,'INTEREST','2026-12-01','2026-12-01',3003,gen_random_uuid()),
+                       (?::uuid,?::uuid,'PENALTY','2026-12-01','2026-12-11',999,NULL)
+                """, fundId, CashAccessFixture.MEMBER_ID, fundId, CashAccessFixture.MEMBER_ID,
+                fundId, CashAccessFixture.MEMBER_ID);
+            String id = ok(recordCash(ADMIN, CashAccessFixture.MEMBER_ID, UUID.randomUUID().toString(),
+                "7200", "2026-12-10")).get("id").asText();
+            String key = UUID.randomUUID().toString();
+            db.update("UPDATE fund_accounts SET cash=1");
+            assertThat(confirm(MEMBER, fundId, id, key).getBody().path("code").asText()).isEqualTo("UNBALANCED");
+            assertThat(db.queryForObject("SELECT count(*) FROM income_shares", Integer.class)).isZero();
+            assertThat(db.queryForObject("SELECT count(*) FROM payment_allocations", Integer.class)).isZero();
+            db.update("UPDATE fund_accounts SET cash=0");
+            assertThat(ok(confirm(MEMBER, fundId, id, key)).path("status").asText()).isEqualTo("CONFIRMED");
+            assertThat(db.queryForList("""
+                SELECT amount FROM payment_allocations WHERE payment_id=?::uuid ORDER BY amount
+                """, Long.class, id)).containsExactly(2199L, 5001L);
+            assertThat(db.queryForObject("SELECT cash FROM fund_accounts", Long.class)).isEqualTo(7200);
+            assertThat(db.queryForObject("SELECT residual FROM fund_accounts", Long.class)).isEqualTo(4);
+            assertThat(db.queryForObject("SELECT sum(amount) FROM income_shares", Long.class)).isEqualTo(7196);
+            assertThat(db.queryForList("SELECT DISTINCT effective_date FROM ledger_entries", LocalDate.class))
+                .containsExactly(LocalDate.parse("2026-12-10"));
+            assertThat(db.queryForObject("SELECT count(*) FROM charges WHERE paid_amount=0", Integer.class)).isEqualTo(2);
         }
     }
 }

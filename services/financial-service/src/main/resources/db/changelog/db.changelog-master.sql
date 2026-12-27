@@ -309,3 +309,41 @@ CREATE TABLE income_shares (
     FOREIGN KEY (fund_id, ledger_entry_id) REFERENCES ledger_entries(fund_id, id)
 );
 GRANT SELECT, INSERT ON income_shares TO financial_runtime;
+
+--changeset omkar:b2-o5-01 dbms:postgresql
+ALTER TABLE payments
+    DROP CONSTRAINT payments_method_check,
+    ALTER COLUMN upi_ref DROP NOT NULL,
+    ADD CONSTRAINT payment_method_details CHECK (
+        (method='UPI' AND upi_ref IS NOT NULL AND btrim(upi_ref)<>'')
+        OR (method='CASH' AND upi_ref IS NULL)
+    ),
+    ADD COLUMN cash_recorder_membership_id uuid,
+    ADD COLUMN cash_recorder_role text,
+    ADD CONSTRAINT cash_recorder_audit CHECK (
+        (method='UPI' AND cash_recorder_membership_id IS NULL AND cash_recorder_role IS NULL)
+        OR (method='CASH' AND cash_recorder_membership_id IS NOT NULL AND cash_recorder_role IS NOT NULL
+            AND cash_recorder_role IN ('ADMIN','VICE_ADMIN'))
+    ),
+    ADD COLUMN disputed_by uuid,
+    ADD COLUMN disputed_at timestamptz,
+    ADD COLUMN dispute_reason text,
+    ADD CONSTRAINT cash_dispute_audit CHECK (
+        (disputed_by IS NULL AND disputed_at IS NULL AND dispute_reason IS NULL)
+        OR (method='CASH' AND status='DISPUTED' AND disputed_by IS NOT NULL
+            AND disputed_by<>recorded_by AND disputed_at IS NOT NULL
+            AND dispute_reason IS NOT NULL AND btrim(dispute_reason)<>'')
+    ),
+    ADD CONSTRAINT cash_dispute_has_reviewer CHECK (
+        method<>'CASH' OR status<>'DISPUTED' OR disputed_by IS NOT NULL
+    );
+GRANT INSERT (created_at, cash_recorder_membership_id, cash_recorder_role) ON payments TO financial_runtime;
+GRANT UPDATE (disputed_by, disputed_at, dispute_reason) ON payments TO financial_runtime;
+
+ALTER TABLE payment_allocations DROP CONSTRAINT payment_allocations_kind_check;
+ALTER TABLE payment_allocations ADD CONSTRAINT payment_allocations_kind_check
+    CHECK (kind IN ('CONTRIBUTION','INTEREST','PENALTY','ADVANCE_IN'));
+DROP INDEX one_payment_posting_per_kind;
+CREATE UNIQUE INDEX one_payment_posting_per_kind
+    ON ledger_entries(fund_id, source_id, entry_type)
+    WHERE source_type='PAYMENT' AND entry_type IN ('CONTRIBUTION','INTEREST','PENALTY','ADVANCE_IN');
