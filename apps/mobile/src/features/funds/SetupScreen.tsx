@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { Modal, ScrollView, Text, TextInput, View } from "react-native";
 import { useNetworkState } from "expo-network";
 import { randomUUID } from "expo-crypto";
+import { Opening } from "./Opening";
 import { createFund } from "../../api";
 import { Button, Row, s } from "../payments/ui";
 import { rupees } from "./client";
@@ -32,14 +33,15 @@ function Summary({ data }: { data: Setup }) {
   </>;
 }
 
-export function SetupScreen({ token, existing, close }: {
-  token: string; existing?: Setup; close: (refresh: boolean) => void;
+export function SetupScreen({ token, existing, fundId, close }: {
+  token: string; existing?: Setup; fundId?: string; close: (refresh: boolean) => void;
 }) {
   const [name, setName] = useState("");
   const [date, setDate] = useState("");
   const [rates, setRates] = useState([{ month: "", amount: "" }]);
   const [rules, setRules] = useState(initialRules);
   const [review, setReview] = useState<Setup | undefined>(existing);
+  const [id, setId] = useState(fundId);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -67,6 +69,7 @@ export function SetupScreen({ token, existing, close }: {
       const result = await createFund(token, review, key.current);
       if (!result.id || !result.setup) throw new Error("Missing setup");
       setReview(result.setup);
+      setId(result.id);
       setSaved(true);
     } catch (problem) {
       const code = problem instanceof Error ? problem.message : "";
@@ -96,6 +99,7 @@ export function SetupScreen({ token, existing, close }: {
       <Text accessibilityRole="header" style={[s.title, { flex: 0 }]}>
         {saved ? t.saved : existing ? t.rules : review ? t.review : t.create}
       </Text>
+      {finished && id && <Opening token={token} id={id} online={online} />}
       {review ? <Summary data={review} /> : <>
         <Field label={t.name} value={name} change={setName} />
         <Field label={t.date} value={date} change={setDate} />

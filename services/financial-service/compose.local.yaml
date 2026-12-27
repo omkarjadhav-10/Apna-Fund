@@ -1,5 +1,12 @@
 # Layer on the repository compose.yaml from the root. Only the gateway exposes Financial.
 services:
+  fund-service:
+    environment:
+      FINANCIAL_URL: https://financial-service:8083
+      FINANCIAL_BOOTSTRAP_TOKEN: ${FINANCIAL_BOOTSTRAP_TOKEN:-}
+      SPRING_SSL_BUNDLE_PEM_FINANCIAL_TRUSTSTORE_CERTIFICATE: file:/app/financial.pem
+    volumes:
+      - ./.local/financial.pem:/app/financial.pem:ro
   financial-service:
     image: eclipse-temurin:21-jre
     user: "10001:10001"
@@ -8,6 +15,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      FINANCIAL_BOOTSTRAP_TOKEN: ${FINANCIAL_BOOTSTRAP_TOKEN:-}
       SERVER_ADDRESS: 0.0.0.0
       SERVER_SSL_ENABLED: "true"
       SERVER_SSL_KEY_STORE: file:/app/financial.p12

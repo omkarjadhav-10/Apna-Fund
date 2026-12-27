@@ -1101,14 +1101,6 @@ class SubmissionTest {
             var compact = JSON.createObjectNode().put("actorId", value("adminId")).put("rosterVersion", 1);
             assertHidden(bootstrap(UUID.randomUUID(), key, compact, INBOUND, ADMIN));
             assertThat(bootstrap(id, key, compact, INBOUND, MEMBER).getStatusCode().value()).isEqualTo(403);
-            if (liveFund != null) {
-                // Confirm today's real provider boundary before supplying the Setup snapshot.
-                fixture.forwardSetupAccess = true;
-                assertHidden(bootstrap(id, key, compact, INBOUND, ADMIN));
-                assertThat(db.queryForObject("select count(*) from fund_accounts where fund_id=?",
-                    Integer.class, id)).isZero();
-                fixture.forwardSetupAccess = false;
-            }
             var account = ok(bootstrap(id, key, compact, INBOUND, ADMIN));
             assertThat(ok(bootstrap(id, key, compact, INBOUND, ADMIN))).isEqualTo(account);
             var expanded = compact.deepCopy();

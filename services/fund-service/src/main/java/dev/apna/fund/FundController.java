@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 class FundController {
+    private final OpeningBootstrap opening;
     private final Invitations invitations;
     private final FundSetup setup;
     record Access(UUID membershipId, String role, String status, String fundStatus,
@@ -31,9 +32,10 @@ class FundController {
     private final JwtDecoder decoder;
     private final byte[] serviceBearer;
 
-    FundController(JdbcClient db, Clock clock, JwtDecoder decoder, FundSetup setup, Invitations invitations,
+    FundController(JdbcClient db, Clock clock, JwtDecoder decoder, FundSetup setup, Invitations invitations, OpeningBootstrap opening,
                    @Value("${FUND_SERVICE_TOKEN}") String token) {
         if (token.isBlank()) throw new IllegalArgumentException("Missing Financial service credential");
+        this.opening = opening;
         this.invitations = invitations;
         this.setup = setup;
         this.db = db;
@@ -145,6 +147,24 @@ class FundController {
         return new ErrorBody("KEY_CONFLICT", "Setup request already used.", UUID.randomUUID());
     }
 
+    @PostMapping("/api/v1/funds/{fundId}/prepare-opening")
+    @ResponseStatus(HttpStatus.CREATED)
+    OpeningBootstrap.Receipt prepare(@PathVariable UUID fundId,
+            @RequestHeader(value = "Authorization", defaultValue = "") String auth,
+            @RequestBody Map<String, Object> body) {
+        if (!auth.startsWith("Bearer ")) throw new Denied();
+        String jwt = auth.substring(7);
+        UUID user = actor(jwt);
+        if (!body.isEmpty()) throw new OpeningBootstrap.Failure(422);
+        return opening.prepare(fundId, user, jwt, LocalDate.now(clock));
+    }
+
+    @ExceptionHandler(OpeningBootstrap.Failure.class)
+    org.springframework.http.ResponseEntity<ErrorBody> openingFailed(OpeningBootstrap.Failure error) {
+        return org.springframework.http.ResponseEntity.status(error.status)
+                .body(new ErrorBody("OPENING_UNAVAILABLE", "Check opening progress.", UUID.randomUUID()));
+    }
+
     @GetMapping("/internal/v1/funds/{fundId}/access")
     Access access(@PathVariable UUID fundId, @RequestParam UUID actorId, @RequestParam LocalDate on,
                   @RequestHeader(value = "Authorization", defaultValue = "") String auth,
@@ -158,7 +178,7 @@ class FundController {
                        array_agg(r.id ORDER BY r.id) AS roster
                 FROM funds f JOIN memberships m ON m.fund_id = f.id
                 JOIN memberships r ON r.fund_id = f.id
-                WHERE f.id = :fund AND f.status = 'LIVE' AND m.user_id = :actor
+                WHERE f.id = :fund AND f.status IN ('LIVE', 'SETUP') AND m.user_id = :actor
                   AND m.active_from <= :today AND (m.ended_on IS NULL OR m.ended_on > :today)
                   AND m.active_from <= :day AND (m.ended_on IS NULL OR m.ended_on > :day)
                   AND r.active_from <= :day AND (r.ended_on IS NULL OR r.ended_on > :day)

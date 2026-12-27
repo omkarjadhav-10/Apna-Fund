@@ -632,6 +632,20 @@ for a real synthetic pending member, repeat in December, then switch
 funds and check that the foreign quote returns 404. Payment, receipt
 approval and activation are separate tasks.
 
+## B1-M5: Prepare opening balances for saved Setup funds
+
+P02 · My Funds 5:131, Create fund 7:278, Opening balances 7:437.
+
+The creator Admin can prepare a draft and reopen Setup to see current progress. Fund persists one operation key and roster version per fund before calling Financial over private TLS. Financial owns the account, batch and balances. The gateway exposes only preparation and progress for this flow. A roster mismatch blocks replay. Entry, seal and activation remain with M6.
+
+For existing local checkouts rerun services/financial-service/setup-local.ps1 and recreate Fund and Financial with the compose overlay. See contracts/prepare-opening-v1.md for the verification commands.
+
+- T12 and T23 · Gateway and Bruno replay returned the same zero account and batch. Two synthetic funds had separate IDs. Outsider, forged body, missing authentication, private route and Live dashboard checks passed.
+- T19 · The mobile test recovered a draft after a simulated lost response. Root Maven verify, contract fixtures, Fund SQL in a clean temporary schema and the existing database upgrade passed.
+- Mobile · TypeScript, 11 Node tests, 19 Jest tests and Android export passed. One opt-in test skipped. Physical device and two-session checks remain for M7. Financial was packaged separately and tested through Compose. Its standalone Testcontainers suite was not rerun.
+
+Regression on main 89de3a9 · Setup replay and isolation passed. Both demo accounts retained 70000 paise, zero dues and the single contribution 2267e40a-28a1-4eaf-8ae3-d22aa5fe28e9.
+
 ## B2-O4 · Financial advance allocation
 
 Omkar · P04 Home and Balances (frames 1 and 6), based on #30.
@@ -688,3 +702,8 @@ All 38 Financial tests and 28 Bruno requests passed. A disposable
 PostgreSQL 17 upgrade check applied the B2-O4 SQL to the B2-O2 schema
 with a legacy application and confirmed the row survived and the receipt
 constraint applies to subsequent writes.
+
+After syncing #31, the default and packaged-Fund suites each passed all
+38 tests. The older Setup handoff fixture now uses the packaged Fund
+service for authorized Setup access. It still injects a stale roster
+for its refusal check. B2 daily roster access remains simulated.

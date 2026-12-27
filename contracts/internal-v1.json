@@ -1,8 +1,8 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Fund access for Financial (week one)",
-    "version": "1.0.0"
+    "title": "Fund access for Financial",
+    "version": "1.1.0"
   },
   "servers": [
     {
@@ -26,8 +26,15 @@
     "/funds/{fundId}/access": {
       "get": {
         "operationId": "FundAccess",
-        "description": "Financial service bearer identity only. Validate delegated actorId against the authenticated delegation. Return permitted membership IDs effective on the IST business date on. Fixed Live demo roster only. Fail closed on outage.",
+        "description": "Financial service bearer identity only. Validate delegated actorId against the authenticated delegation. Return permitted membership IDs effective on the IST business date on. Return the actual phase. Financial must require SETUP for opening balances and LIVE for daily activity. Fail closed on outage.",
         "parameters": [
+          {
+            "name": "X-Actor-Token",
+            "in": "header",
+            "required": true,
+            "description": "Raw delegated Identity access JWT with subject equal to actorId.",
+            "schema": { "type": "string" }
+          },
           {
             "name": "fundId",
             "in": "path",
@@ -88,7 +95,8 @@
                     "fundStatus": {
                       "type": "string",
                       "enum": [
-                        "LIVE"
+                        "LIVE",
+                        "SETUP"
                       ]
                     },
                     "rosterVersion": {
