@@ -1,6 +1,7 @@
 package dev.apna.financial;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -19,14 +20,34 @@ class Submissions {
     @Transactional
     public Result record(UUID fund, UUID actor, FundAccess.Snapshot payer, UUID key,
                          long paise, String reference, LocalDate paidOn) {
+        return store(fund, actor, payer.membershipId(), payer.role(), key, paise, reference, paidOn, null);
+    }
+
+    @Transactional
+    public Result recordCash(UUID fund, UUID actor, FundAccess.Snapshot recorder, UUID payer, UUID key,
+                             long paise, LocalDate paidOn, OffsetDateTime recordedAt) {
+        return store(fund, actor, payer, null, key, paise, null, paidOn,
+            new CashRecorder(recorder.membershipId(), recorder.role(), recordedAt));
+    }
+
+    private record CashRecorder(UUID membership, String role, OffsetDateTime recordedAt) {}
+
+    private Result store(UUID fund, UUID actor, UUID payer, String payerRole, UUID key, long paise,
+                         String reference, LocalDate paidOn, CashRecorder recorder) {
         if (db.queryForList("SELECT id FROM fund_accounts WHERE fund_id=? FOR UPDATE",
                             UUID.class, fund).isEmpty()) throw Problem.missing();
 
         // Canonical typed values avoid dependence on JSON field order or whitespace.
-        String digest = db.queryForObject("""
-            SELECT encode(sha256(convert_to(jsonb_build_array('UPI','DUES',?::bigint,
-                ?::text,?::date)::text, 'UTF8')), 'hex')
-            """, String.class, paise, reference, paidOn);
+        boolean cash = recorder != null;
+        String digest = cash
+            ? db.queryForObject("""
+                SELECT encode(sha256(convert_to(jsonb_build_array('CASH','DUES',?::bigint,
+                    ?::uuid,?::date)::text, 'UTF8')), 'hex')
+                """, String.class, paise, payer, paidOn)
+            : db.queryForObject("""
+                SELECT encode(sha256(convert_to(jsonb_build_array('UPI','DUES',?::bigint,
+                    ?::text,?::date)::text, 'UTF8')), 'hex')
+                """, String.class, paise, reference, paidOn);
         var existing = db.query("""
             SELECT actor_id, route, request_digest, transition_status, response_status,
                    response->>'id' AS payment_id, response->>'status' AS status,
@@ -51,12 +72,21 @@ class Submissions {
             VALUES (?, ?, 'Submit', ?, ?, 'COMPLETED', 201,
                     jsonb_build_object('id', ?::uuid, 'status', ?::text, 'amountPaise', ?::text))
             """, fund, actor, digest, key, result.id(), result.status(), result.amountPaise());
+        if (cash) {
+            db.update("""
+                INSERT INTO payments(id,fund_id,membership_id,purpose,method,amount,paid_on,recorded_by,
+                                     idempotency_key,created_at,cash_recorder_membership_id,cash_recorder_role)
+                VALUES (?,?,?,'DUES','CASH',?,?,?,?,?,?,?)
+                """, result.id(), fund, payer, paise, paidOn, actor, key, recorder.recordedAt(),
+                recorder.membership(), recorder.role());
+            return result;
+        }
         int inserted = db.update("""
             INSERT INTO payments (id, fund_id, membership_id, purpose, method, amount,
                                   upi_ref, paid_on, recorded_by, idempotency_key, payer_role)
             VALUES (?, ?, ?, 'DUES', 'UPI', ?, ?, ?, ?, ?, ?)
             ON CONFLICT (fund_id, upi_ref) WHERE status <> 'REJECTED' DO NOTHING
-            """, result.id(), fund, payer.membershipId(), paise, reference, paidOn, actor, key, payer.role());
+            """, result.id(), fund, payer, paise, reference, paidOn, actor, key, payerRole);
         if (inserted != 1)
             throw new Problem(409, "REFERENCE_CONFLICT", "Payment reference already submitted.");
         return result;

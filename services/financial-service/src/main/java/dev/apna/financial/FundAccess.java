@@ -64,6 +64,32 @@ class FundAccess {
         return membership;
     }
 
+    record CashPayer(UUID fundId, UUID membershipId, LocalDate on, Boolean offline, String status,
+                     String fundStatus, Set<UUID> effectiveRoster) {}
+
+    CashPayer cashPayer(UUID fund, UUID membership, Jwt principal, LocalDate date) {
+        CashPayer payer;
+        try {
+            payer = client.get().uri("/internal/v1/funds/{fund}/cash-payer?actorId={actor}&membershipId={member}&on={date}",
+                    fund, principal.getSubject(), membership, date)
+                .headers(h -> h.setBearerAuth(serviceToken))
+                .header("X-Actor-Token", principal.getTokenValue())
+                .retrieve().body(CashPayer.class);
+        } catch (HttpClientErrorException.NotFound | HttpClientErrorException.Forbidden denied) {
+            throw Problem.missing();
+        } catch (RestClientException failure) {
+            throw Problem.unavailable();
+        }
+        if (payer == null || !fund.equals(payer.fundId()) || !membership.equals(payer.membershipId())
+                || !date.equals(payer.on()) || payer.offline() == null || payer.status() == null
+                || payer.fundStatus() == null || payer.effectiveRoster() == null
+                || payer.effectiveRoster().stream().anyMatch(java.util.Objects::isNull))
+            throw Problem.unavailable();
+        if (!"LIVE".equals(payer.fundStatus()) || !"ACTIVE".equals(payer.status())
+                || !payer.effectiveRoster().contains(membership)) throw Problem.missing();
+        return payer;
+    }
+
     private final RestClient client;
     private final String serviceToken;
     private final JdbcTemplate db;

@@ -44,7 +44,7 @@ class AdvanceAllocations {
                         """, fund, run, item.charge(), date, item.amount(), receipt);
                 }
                 if (kind != Kind.CONTRIBUTION) {
-                    residual = Math.addExact(residual, distribute(fund, receipt, amount, roster));
+                    residual = Math.addExact(residual, IncomeShares.distribute(db, fund, receipt, amount, roster));
                 }
                 used = Math.addExact(used, amount);
             }
@@ -85,22 +85,6 @@ class AdvanceAllocations {
             remaining -= amount;
         }
         return allocations;
-    }
-
-    private long distribute(UUID fund, UUID receipt, long amount, Set<UUID> roster) {
-        long share = amount / roster.size();
-        if (share > 0) {
-            db.batchUpdate("""
-                INSERT INTO income_shares(fund_id,ledger_entry_id,membership_id,amount)
-                VALUES (?,?,?,?)
-                """, roster, 100, (statement, member) -> {
-                    statement.setObject(1, fund);
-                    statement.setObject(2, receipt);
-                    statement.setObject(3, member);
-                    statement.setLong(4, share);
-                });
-        }
-        return amount % roster.size();
     }
 
     private UUID journal(UUID fund, UUID run, UUID member, LocalDate date, String type, String direction, long amount) {
