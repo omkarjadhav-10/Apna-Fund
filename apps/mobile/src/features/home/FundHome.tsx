@@ -5,6 +5,7 @@ import { useNetworkState } from "expo-network";
 import { canOpenReview, reviewQueue, type FundScreenProps } from "../funds/client";
 import { en } from "../../en";
 import { LedgerScreen } from "../ledger/LedgerScreen";
+import { Charges } from "../funds/Charges";
 import { CashPayments } from "../funds/CashPayments";
 import { HomeScreen } from "./HomeScreen";
 import { PayScreen } from "../payments/PayScreen";
@@ -56,6 +57,7 @@ export function FundHome({ fundId, client, role }: FundScreenProps) {
           </View>
         </Modal>
       )}
+      <Charges key={fundId} client={client} online={online} refreshHome={() => reload(v => v + 1)} />
     </>
   );
 }

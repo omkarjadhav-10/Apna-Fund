@@ -1,0 +1,23 @@
+meta {
+  name: Member can read waiver history
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/funds/{{fundId}}/charges?month=2026-12
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{memberToken}}
+}
+
+tests {
+  test("Settled penalty and both reasons visible", () => {
+    expect(res.getStatus()).to.equal(200);
+    const charge = res.getBody().items.find(c => c.id === bru.getEnvVar("chargeId"));
+    expect(charge.remainingPaise).to.equal("0");
+    expect(charge.waivers.map(w => w.reason)).to.have.members(["Delayed notice", "Office closed"]);
+  });
+}

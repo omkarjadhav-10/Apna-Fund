@@ -180,6 +180,32 @@ class FundController {
                 .body(new ErrorBody("OPENING_UNAVAILABLE", "Check opening progress.", UUID.randomUUID()));
     }
 
+    record WaiverMember(UUID fundId, UUID membershipId, LocalDate on, String role, String status,
+                        String fundStatus, long rosterVersion) {}
+
+    @GetMapping("/internal/v1/funds/{fundId}/waiver-member")
+    org.springframework.http.ResponseEntity<WaiverMember> waiverMember(@PathVariable UUID fundId,
+            @RequestParam UUID actorId, @RequestParam UUID membershipId, @RequestParam LocalDate on,
+            @RequestHeader(value = "Authorization", defaultValue = "") String auth,
+            @RequestHeader(value = "X-Actor-Token", defaultValue = "") String delegated) {
+        verifyDelegation(actorId, auth, delegated);
+        var member = db.sql("""
+                SELECT m.role, f.roster_version FROM funds f
+                JOIN memberships a ON a.fund_id = f.id
+                JOIN memberships m ON m.fund_id = f.id AND m.id <> a.id
+                WHERE f.id = :fund AND f.status = 'LIVE' AND a.user_id = :actor AND a.role = 'VICE_ADMIN'
+                  AND m.id = :target AND a.status = 'ACTIVE' AND m.status = 'ACTIVE'
+                  AND a.active_from <= LEAST(:day, :today) AND m.active_from <= LEAST(:day, :today)
+                  AND (a.ended_on IS NULL OR a.ended_on > GREATEST(:day, :today))
+                  AND (m.ended_on IS NULL OR m.ended_on > GREATEST(:day, :today))
+                """).param("fund", fundId).param("actor", actorId).param("target", membershipId)
+                .param("day", on).param("today", LocalDate.now(clock))
+                .query((rs, n) -> new WaiverMember(fundId, membershipId, on, rs.getString("role"),
+                        "ACTIVE", "LIVE", rs.getLong("roster_version"))).optional().orElseThrow(Missing::new);
+        return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(member);
+    }
+
     record CashMember(UUID id, String role, boolean offline, String displayName) {}
     record CashMembers(UUID self, List<CashMember> items) {}
     record CashPayer(UUID fundId, UUID membershipId, LocalDate on, String fundStatus, String status,

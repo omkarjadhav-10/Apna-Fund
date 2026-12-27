@@ -65,3 +65,19 @@ test("cash controls stay separate from UPI review and preserve the decision key"
   const { reviewQueue } = await import("../src/features/funds/client.ts");
   assert.deepEqual(await reviewQueue({ client, role: "ADMIN" }), []);
 });
+
+test("P04 charge reads and waiver retry stay in the selected fund", async () => {
+  const requests = [];
+  const client = createFundClient("circle", async (path, options) => requests.push([path, options]));
+  await client.charges("2026-12");
+  const body = { reason: "Office closed", amountPaise: "2000" };
+  await client.waive("charge", body, "key");
+  await client.waive("charge", body, "key");
+  assert.equal(requests[0][0], "/funds/circle/charges?month=2026-12");
+  assert.equal(requests[1][0], "/funds/circle/charges/charge/waive");
+  assert.equal(requests[1][1].headers["Idempotency-Key"], "key");
+  assert.deepEqual(JSON.parse(requests[1][1].body), body);
+  assert.deepEqual(requests[1], requests[2]);
+  client.close();
+  await assert.rejects(client.waive("charge", body, "key"), /inactive/);
+});
