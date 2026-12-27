@@ -1,0 +1,25 @@
+meta {
+  name: Linked member sees own pending cash
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/funds/{{fundId}}/payments
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{memberToken}}
+}
+
+tests {
+  test("Cash pending before decision", () => {
+    expect(res.getStatus()).to.equal(200);
+    const payment = res.getBody().items.find(p => p.id === bru.getEnvVar("cashId"));
+    expect(payment.method).to.equal("CASH");
+    expect(payment.status).to.equal("SUBMITTED");
+    expect(payment.amountPaise).to.equal("75000");
+    expect(payment.payerMembershipId).to.equal(bru.getEnvVar("payer"));
+  });
+}

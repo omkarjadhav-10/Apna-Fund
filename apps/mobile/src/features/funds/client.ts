@@ -5,7 +5,14 @@ export type Dashboard = { cashPaise: string; totalPaise: string; duesPaise: stri
 export type Submission = {
   purpose: "DUES"; method: "UPI"; amountPaise: string; upiRef: string; paidOn: string;
 };
+export type CashMember = { id: string; displayName?: string | null; offline: boolean; role: Fund["role"] };
+export type CashMembers = { self: string; items: CashMember[] };
+export type CashSubmission = {
+  method: "CASH"; purpose: "DUES"; payerMembershipId: string; amountPaise: string; paidOn: string;
+};
 export type Payment = {
+  method?: "UPI" | "CASH"; payerMembershipId?: string; recordedByMembershipId?: string;
+  recordedAt?: string; disputeReason?: string;
   id: string; amountPaise: string; upiRef?: string; paidOn?: string; payerName?: string;
   status: "SUBMITTED" | "CONFIRMED" | "REJECTED" | "DISPUTED" | "REVERSED";
 };
@@ -40,7 +47,13 @@ export function createFundClient(fundId: string, send: Transport) {
     dashboard: () => call<Dashboard>("/dashboard"),
     payments: () => call<{ items: Payment[] }>("/payments"),
     ledger: () => call<{ items: Entry[] }>("/ledger"),
-    submit: (body: Submission, key: string) => call<Payment>("/payments", {
+    cashMembers: () => call<CashMembers>("/cash-members"),
+    disputeCash: (id: string, reason: string, key: string) =>
+      call<Payment>("/payments/" + encodeURIComponent(id) + "/dispute", {
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+        body: JSON.stringify({ reason }),
+      }),
+    submit: (body: Submission | CashSubmission, key: string) => call<Payment>("/payments", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": key },
       body: JSON.stringify(body),
@@ -69,5 +82,5 @@ export function canOpenReview(role: Fund["role"]) {
 export async function reviewQueue({ role, client }: Pick<FundScreenProps, "role" | "client">) {
   if (!canOpenReview(role)) throw new Error("403");
   const { items } = await client.payments();
-  return items.filter(item => item.status === "SUBMITTED");
+  return items.filter(item => item.method !== "CASH" && item.status === "SUBMITTED");
 }

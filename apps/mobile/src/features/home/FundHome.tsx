@@ -5,6 +5,7 @@ import { useNetworkState } from "expo-network";
 import { canOpenReview, reviewQueue, type FundScreenProps } from "../funds/client";
 import { en } from "../../en";
 import { LedgerScreen } from "../ledger/LedgerScreen";
+import { CashPayments } from "../funds/CashPayments";
 import { HomeScreen } from "./HomeScreen";
 import { PayScreen } from "../payments/PayScreen";
 import { ReviewScreen } from "../payments/ReviewScreen";
@@ -14,6 +15,7 @@ import { s } from "../payments/ui";
 // Keep the intent on the selected client while Pay and Review mount and unmount.
 export function FundHome({ fundId, client, role }: FundScreenProps) {
   const session = useMemo(() => createSession(fundId, client, randomUUID), [fundId, client]);
+  const [revision, reload] = useState(0);
   const reviewer = canOpenReview(role);
   const loadQueue = useMemo(
     () => (reviewer ? () => reviewQueue({ role, client }) : session.myPending),
@@ -37,7 +39,10 @@ export function FundHome({ fundId, client, role }: FundScreenProps) {
     <>
       <Text style={s.link}>{en.roles[role]}</Text>
       {page === "home" ? (
-        <HomeScreen {...props} reviewer={reviewer} onPay={() => setPage("pay")} />
+        <>
+          <HomeScreen key={revision} {...props} reviewer={reviewer} onPay={() => setPage("pay")} />
+          <CashPayments key={fundId} client={client} online={online} refreshHome={() => reload(v => v + 1)} />
+        </>
       ) : (
         <Modal visible animationType="slide" onRequestClose={props.onBack}>
           <View style={s.page}>

@@ -49,3 +49,19 @@ test("P14 rules are scoped to the selected fund and replay the same version and 
   client.close();
   await assert.rejects(client.rules(), /inactive/);
 });
+
+test("cash controls stay separate from UPI review and preserve the decision key", async () => {
+  const sent = [];
+  const client = createFundClient("circle", async (path, opts) => {
+    sent.push([path, opts]);
+    return { items: [{ method: "CASH", status: "SUBMITTED" }] };
+  });
+  await client.cashMembers();
+  assert.equal(sent[0][0], "/funds/circle/cash-members");
+  await client.disputeCash("p", "Amount differs", "key");
+  assert.equal(sent[1][0], "/funds/circle/payments/p/dispute");
+  assert.equal(sent[1][1].headers["Idempotency-Key"], "key");
+  assert.deepEqual(JSON.parse(sent[1][1].body), { reason: "Amount differs" });
+  const { reviewQueue } = await import("../src/features/funds/client.ts");
+  assert.deepEqual(await reviewQueue({ client, role: "ADMIN" }), []);
+});
