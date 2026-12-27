@@ -89,7 +89,8 @@ class IdentitySecurity {
             response.setContentType("application/json");
             response.setHeader("WWW-Authenticate", "Bearer");
             json.writeValue(response.getOutputStream(), new PaymentController.Failure(
-                request.getRequestURI().contains("/opening-balances") ? "UNAUTHENTICATED" : "UNAUTHORIZED",
+                (request.getRequestURI().contains("/opening-balances") || request.getRequestURI().endsWith("/catch-up"))
+                    ? "UNAUTHENTICATED" : "UNAUTHORIZED",
                 "Authentication required.", UUID.randomUUID()));
         };
         return http.csrf(csrf -> csrf.disable())

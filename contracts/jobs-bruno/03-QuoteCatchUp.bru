@@ -17,6 +17,7 @@ auth:bearer {
 tests {
   test("QuoteCatchUp", function () {
     expect(res.getStatus()).to.equal(200);
+    expect(res.getHeader("cache-control")).to.equal("no-store");
     expect(res.getBody().totalPaise).to.equal("720000");
   });
 }

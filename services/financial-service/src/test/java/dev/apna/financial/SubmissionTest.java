@@ -1345,4 +1345,146 @@ class SubmissionTest {
             fund.removeContext(roster);
         }
     }
+
+    private ResponseEntity<JsonNode> catchUp(UUID id, String query, String token) {
+        var headers = new HttpHeaders();
+        if (token != null) headers.setBearerAuth(token);
+        return http.exchange("/api/v1/funds/" + id + "/catch-up" + query, HttpMethod.GET,
+            new HttpEntity<>(headers), JsonNode.class);
+    }
+
+    private final class PendingAccess implements AutoCloseable {
+        final UUID memberId = UUID.randomUUID();
+        final com.sun.net.httpserver.HttpContext context;
+        volatile int status = 200;
+        volatile String membershipStatus = "CATCH_UP_DUE";
+        volatile String fundStatus = "LIVE";
+        volatile boolean wrongSubject;
+        volatile int calls;
+
+        PendingAccess(UUID id, String joinedOn) {
+            context = fund.createContext("/internal/v1/funds/" + id + "/catch-up-access", exchange -> {
+                calls++;
+                var headers = exchange.getRequestHeaders();
+                var request = exchange.getRequestURI();
+                boolean allowed = ("Bearer " + SERVICE).equals(headers.getFirst("Authorization"))
+                    && MEMBER.equals(headers.getFirst("X-Actor-Token"))
+                    && ("actorId=" + value("memberId")).equals(request.getQuery());
+                int response = allowed ? status : 404;
+                var body = response == 200 ? Map.of(
+                    "fundId", id, "actorId", value(wrongSubject ? "outsiderId" : "memberId"), "membershipId", memberId,
+                    "joinedOn", joinedOn, "status", membershipStatus, "fundStatus", fundStatus) : Map.of();
+                byte[] payload = JSON.writeValueAsBytes(body);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(response, payload.length);
+                exchange.getResponseBody().write(payload);
+                exchange.close();
+            });
+        }
+
+        @Override public void close() {
+            fund.removeContext(context);
+        }
+    }
+
+    @Test
+    void catchUpQuotesHistoryAndExtendsAcrossMonthBoundaryWithoutWriting() throws Exception {
+        UUID id = dailyFund(false);
+        try (var pending = new PendingAccess(id, "2026-03-15")) {
+            var march = ok(catchUp(id, "?asOf=2026-03-15", MEMBER));
+            assertThat(march.path("totalPaise").asText()).isEqualTo("150000");
+            assertThat(march.path("periods").size()).isOne();
+            assertThat(march.at("/periods/0/subtotalPaise").asText()).isEqualTo("150000");
+            var november = ok(catchUp(id, "?asOf=2026-11-30", MEMBER));
+            assertThat(november.path("totalPaise").asText()).isEqualTo("650000");
+            var response = catchUp(id, "?asOf=2026-12-01", MEMBER);
+            var december = ok(response);
+            assertThat(response.getHeaders().getCacheControl()).contains("no-store");
+            assertThat(december).isEqualTo(JSON.readTree("""
+                {
+                  "fundId":"%s","membershipId":"%s","asOf":"2026-12-01","joinedOn":"2026-03-15",
+                  "fromMonth":"2026-01","throughMonth":"2026-12","totalPaise":"720000",
+                  "periods":[
+                    {"fromMonth":"2026-01","throughMonth":"2026-06","months":6,
+                     "monthlyContributionPaise":"50000","subtotalPaise":"300000"},
+                    {"fromMonth":"2026-07","throughMonth":"2026-12","months":6,
+                     "monthlyContributionPaise":"70000","subtotalPaise":"420000"}
+                  ]
+                }
+                """.formatted(id, pending.memberId)));
+            assertThat(ok(catchUp(id, "?asOf=2026-12-01", MEMBER))).isEqualTo(december);
+            assertThat(db.queryForObject("select count(*) from operations where fund_id=?", Integer.class, id))
+                .isEqualTo(5);
+            assertThat(db.queryForObject("select count(*) from charges where fund_id=?", Integer.class, id)).isZero();
+            assertThat(db.queryForObject("select count(*) from payments where fund_id=?", Integer.class, id)).isZero();
+            assertThat(db.queryForObject("select count(*) from ledger_entries where fund_id=?", Integer.class, id))
+                .isOne();
+            assertThat(db.queryForObject("select cash from fund_accounts where fund_id=?", Long.class, id))
+                .isEqualTo(1000000L);
+        }
+    }
+
+    @Test
+    void catchUpChecksDelegatedIdentityAndDatesBeforeQuoting() throws Exception {
+        UUID id = dailyFund(false);
+        try (var pending = new PendingAccess(id, "2026-03-15")) {
+            String query = "?asOf=2026-12-01";
+            var unauthenticated = catchUp(id, query, null);
+            assertThat(unauthenticated.getStatusCode().value()).isEqualTo(401);
+            assertThat(unauthenticated.getBody().path("code").asText()).isEqualTo("UNAUTHENTICATED");
+            for (String invalid : List.of("", "?asOf=2026-02-30", "?asOf=2026-12-12",
+                    query + "&asOf=2026-12-02", query + "&membershipId=" + pending.memberId)) {
+                assertThat(catchUp(id, invalid, MEMBER).getStatusCode().value()).isEqualTo(422);
+            }
+            assertThat(pending.calls).isZero();
+            assertHidden(catchUp(id, query, OUTSIDER));
+            assertThat(catchUp(id, "?asOf=2026-03-14", MEMBER).getStatusCode().value()).isEqualTo(422);
+            pending.membershipStatus = "ACTIVE";
+            assertHidden(catchUp(id, query, MEMBER));
+            pending.membershipStatus = "CATCH_UP_DUE";
+            pending.fundStatus = "SETUP";
+            assertHidden(catchUp(id, query, MEMBER));
+            pending.fundStatus = "LIVE";
+            pending.wrongSubject = true;
+            assertThat(catchUp(id, query, MEMBER).getStatusCode().value()).isEqualTo(503);
+            pending.wrongSubject = false;
+            pending.status = 503;
+            var unavailable = catchUp(id, query, MEMBER);
+            assertThat(unavailable.getStatusCode().value()).isEqualTo(503);
+            assertThat(unavailable.getBody().has("periods")).isFalse();
+        }
+    }
+
+    @Test
+    void catchUpRejectsHistoryGapsAndDoesNotReadAnotherFundsRules() throws Exception {
+        UUID id = dailyFund(false), other = dailyFund(false);
+        fixtureSql("UPDATE fund_rules SET version=3 WHERE fund_id='" + id + "' AND version=2");
+        try (var own = new PendingAccess(id, "2026-04-01");
+             var foreign = new PendingAccess(other, "2026-04-01")) {
+            var query = "?asOf=2026-12-01";
+            var incomplete = catchUp(id, query, MEMBER);
+            assertThat(incomplete.getStatusCode().value()).isEqualTo(409);
+            assertThat(incomplete.getBody().path("code").asText()).isEqualTo("RULE_HISTORY_INCOMPLETE");
+            assertThat(incomplete.getBody().has("totalPaise")).isFalse();
+            var independent = ok(catchUp(other, query, MEMBER));
+            assertThat(independent.path("totalPaise").asText()).isEqualTo("720000");
+            assertThat(independent.path("membershipId").asText()).isEqualTo(foreign.memberId.toString());
+            fixtureSql("DELETE FROM fund_rules WHERE fund_id='" + id + "' AND version=1");
+            assertThat(catchUp(id, query, MEMBER).getBody().path("code").asText())
+                .isEqualTo("RULE_HISTORY_INCOMPLETE");
+        }
+    }
+
+    @Test
+    void catchUpKeepsLargePaiseTotalsExactAndRequiresASealedOpening() throws Exception {
+        UUID id = dailyFund(false);
+        fixtureSql("UPDATE fund_rules SET contribution=9223372036854775807 WHERE fund_id='" + id + "'");
+        try (var pending = new PendingAccess(id, "2026-03-01")) {
+            var result = ok(catchUp(id, "?asOf=2026-12-01", MEMBER));
+            assertThat(result.path("totalPaise").asText()).isEqualTo("110680464442257309684");
+            assertThat(result.at("/periods/0/subtotalPaise").asText()).isEqualTo("55340232221128654842");
+            fixtureSql("DELETE FROM opening_seals WHERE fund_id='" + id + "'");
+            assertHidden(catchUp(id, "?asOf=2026-12-01", MEMBER));
+        }
+    }
 }
