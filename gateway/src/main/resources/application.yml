@@ -68,6 +68,11 @@ spring:
               predicates:
                 - Method=POST
                 - Path=/api/v1/funds/{fundId}/opening-balances,/api/v1/funds/{fundId}/opening-balances/{id}/confirm,/api/v1/funds/{fundId}/opening-balances/{id}/seal
+            - id: cash-members
+              uri: ${FUND_URL:https://localhost:8082}
+              predicates:
+                - Method=GET
+                - Path=/api/v1/funds/{fundId}/cash-members
             - id: financial-read
               metadata:
                 response-timeout: 15000
@@ -79,4 +84,4 @@ spring:
               uri: ${FINANCIAL_URL:https://localhost:8083}
               predicates:
                 - Method=POST
-                - Path=/api/v1/funds/{fundId}/payments,/api/v1/funds/{fundId}/payments/{paymentId}/confirm,/api/v1/funds/{fundId}/rules
+                - Path=/api/v1/funds/{fundId}/payments,/api/v1/funds/{fundId}/payments/{paymentId}/confirm,/api/v1/funds/{fundId}/payments/{paymentId}/dispute,/api/v1/funds/{fundId}/rules

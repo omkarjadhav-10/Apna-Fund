@@ -180,6 +180,63 @@ class FundController {
                 .body(new ErrorBody("OPENING_UNAVAILABLE", "Check opening progress.", UUID.randomUUID()));
     }
 
+    record CashMember(UUID id, String role, boolean offline, String displayName) {}
+    record CashMembers(UUID self, List<CashMember> items) {}
+    record CashPayer(UUID fundId, UUID membershipId, LocalDate on, String fundStatus, String status,
+                     boolean offline, List<UUID> effectiveRoster) {}
+
+    private static final String CASH_ACCESS = """
+            FROM funds f
+            JOIN memberships a ON a.fund_id = f.id
+            JOIN memberships p ON p.fund_id = f.id
+            LEFT JOIN invitations i ON i.id = p.link_invitation AND i.fund_id = f.id
+            WHERE f.id = :fund AND f.status = 'LIVE' AND a.user_id = :actor
+              AND a.status = 'ACTIVE' AND a.active_from <= :today AND (a.ended_on IS NULL OR a.ended_on > :today)
+              AND (a.role IN ('ADMIN', 'VICE_ADMIN') OR a.id = p.id)
+              AND p.status = 'ACTIVE' AND p.active_from <= :day AND (p.ended_on IS NULL OR p.ended_on > :day)
+            """;
+
+    @GetMapping("/api/v1/funds/{fundId}/cash-members")
+    org.springframework.http.ResponseEntity<CashMembers> cashMembers(@PathVariable UUID fundId,
+            @RequestHeader(value = "Authorization", defaultValue = "") String auth) {
+        if (!auth.startsWith("Bearer ")) throw new Denied();
+        UUID user = actor(auth.substring(7));
+        LocalDate today = LocalDate.now(clock);
+        record Row(UUID self, CashMember member) {}
+        var rows = db.sql("""
+                SELECT a.id AS self, p.id, p.role, p.user_id IS NULL AS offline, p.display_name
+                """ + CASH_ACCESS + " ORDER BY p.display_name, p.id")
+                .param("fund", fundId).param("actor", user).param("today", today).param("day", today)
+                .query((rs, n) -> new Row(rs.getObject("self", UUID.class),
+                        new CashMember(rs.getObject("id", UUID.class), rs.getString("role"),
+                                rs.getBoolean("offline"), rs.getString("display_name")))).list();
+        if (rows.isEmpty()) throw new Missing();
+        return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(new CashMembers(rows.getFirst().self(), rows.stream().map(Row::member).toList()));
+    }
+
+    @GetMapping("/internal/v1/funds/{fundId}/cash-payer")
+    org.springframework.http.ResponseEntity<CashPayer> cashPayer(@PathVariable UUID fundId,
+            @RequestParam UUID actorId, @RequestParam UUID membershipId, @RequestParam LocalDate on,
+            @RequestHeader(value = "Authorization", defaultValue = "") String auth,
+            @RequestHeader(value = "X-Actor-Token", defaultValue = "") String delegated) {
+        verifyDelegation(actorId, auth, delegated);
+        // Use the link date and the complete paid-date roster from a single snapshot.
+        var payer = db.sql("""
+                SELECT p.user_id IS NULL OR (i.accepted_at IS NOT NULL AND (i.accepted_at AT TIME ZONE 'Asia/Kolkata')::date > :day) AS offline,
+                       ARRAY(SELECT r.id FROM memberships r WHERE r.fund_id = f.id AND r.status = 'ACTIVE'
+                             AND r.active_from <= :day AND (r.ended_on IS NULL OR r.ended_on > :day)
+                             ORDER BY r.id) AS roster
+                """ + CASH_ACCESS + " AND p.id = :payer")
+                .param("fund", fundId).param("actor", actorId).param("today", LocalDate.now(clock))
+                .param("day", on).param("payer", membershipId)
+                .query((rs, n) -> new CashPayer(fundId, membershipId, on, "LIVE", "ACTIVE",
+                        rs.getBoolean("offline"), List.of((UUID[]) rs.getArray("roster").getArray())))
+                .optional().orElseThrow(Missing::new);
+        return org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(payer);
+    }
+
     record Pending(UUID fundId, UUID actorId, UUID membershipId, LocalDate joinedOn,
                    String status, String fundStatus) {}
 
