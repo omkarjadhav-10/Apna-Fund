@@ -175,8 +175,8 @@ export function AppShell({ auth }: { auth: typeof session }) {
                   <Text style={s.text}>{en.roles[fund.role]}{fund.setup ? " · " + labels.setup : ""}</Text>
                 </Pressable>
                 {fund.role === "ADMIN" && <>
-                  <Button secondary label={invitations.invite} onPress={() => setInvite(fund)} />
-                  <Button secondary label={offline.title} onPress={() => setPeople(fund)} />
+                  <Button secondary label={invitations.invite} context={fund.name} onPress={() => setInvite(fund)} />
+                  <Button secondary label={offline.title} context={fund.name} onPress={() => setPeople(fund)} />
                 </>}
               </>}
             </View>
@@ -199,10 +199,10 @@ export function AppShell({ auth }: { auth: typeof session }) {
   );
 }
 
-function Button({ label, onPress, secondary = false }: {
-  label: string; onPress: () => void; secondary?: boolean;
+function Button({ label, context, onPress, secondary = false }: {
+  label: string; context?: string; onPress: () => void; secondary?: boolean;
 }) {
-  return <Pressable accessibilityRole="button" onPress={onPress}
+  return <Pressable accessibilityRole="button" accessibilityLabel={context ? label + ", " + context : label} onPress={onPress}
     style={({ pressed }) => [s.button, secondary && s.light, pressed && s.pressed]}>
     <Text style={[s.buttonText, secondary && s.brand]}>{label}</Text>
   </Pressable>;

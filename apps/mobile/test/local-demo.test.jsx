@@ -1,9 +1,8 @@
 import React from "react";
-import { request } from "node:https";
+import { device, localFetch } from "./local-transport";
 import { View } from "react-native";
 import { act, configure, fireEvent, render, within } from "@testing-library/react-native";
 import { AppShell } from "../App";
-import { base, createAppSession } from "../src/api";
 
 jest.mock("expo-network", () => ({
   useNetworkState: () => ({ isConnected: true, isInternetReachable: true }),
@@ -14,35 +13,6 @@ jest.mock("expo-crypto", () => {
 });
 
 const seed = require("../../../contracts/seed.json");
-
-// Only the emulator address and native boundaries change. Keep TLS verification on.
-function localFetch(url, { method, headers, body, signal }) {
-  if (!url.startsWith(base + "/")) throw new Error("Unexpected destination");
-  return new Promise((resolve, reject) => {
-    const req = request(url.replace("10.0.2.2", "127.0.0.1"), { method, headers }, res => {
-      let data = "";
-      res.setEncoding("utf8");
-      res.on("data", chunk => { data += chunk; });
-      res.on("error", reject);
-      res.on("end", () => resolve({
-        status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, json: () => JSON.parse(data),
-      }));
-    });
-    req.on("error", reject);
-    signal.addEventListener("abort", () => req.destroy(new Error("Timed out")));
-    req.end(body);
-  });
-}
-
-function device() {
-  let token = null;
-  const auth = createAppSession({
-    save: async value => { token = value; },
-    load: async () => token,
-    clear: async () => { token = null; },
-  });
-  return { auth, cleared: () => token === null };
-}
 
 async function signIn(root, role, client) {
   const view = within(root.getByTestId(role));
@@ -80,7 +50,7 @@ demo("M7 independent member and admin sessions post one local contribution", asy
     await member.press("View ledger");
     await member.view.findByText("No confirmed entries yet.");
     fireEvent.press(member.view.getByLabelText("Back"));
-    await member.press("Pay ₹700");
+    await member.press("Pay â‚¹700");
     await member.view.findByDisplayValue("700");
     await member.press("Enter payment details");
     fireEvent.changeText(member.view.getByLabelText("UPI reference number"), seed.reference);
@@ -104,7 +74,7 @@ demo("M7 independent member and admin sessions post one local contribution", asy
       await client.press("Demo Fund");
       await client.view.findByText("Your dues are paid.");
       await client.press("View ledger");
-      await client.view.findByText("+₹700");
+      await client.view.findByText("+â‚¹700");
       expect(client.view.getAllByText("Monthly contribution")).toHaveLength(1);
       fireEvent.press(client.view.getByLabelText("Back"));
       await client.logout();

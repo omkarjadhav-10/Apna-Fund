@@ -722,3 +722,16 @@ Verification against c1686b9 with synthetic data
 - T20 imbalance and T12 replay scenarios through Compose and Bruno · One paisa short, missing confirmation, stale batch or roster, wrong seal and outsider access blocked. After correction and replay the dashboard showed 400000 paise cash and 1000000 total with 600000 on loan. Existing demo retained one 70000 paise contribution and zero dues.
 - T19 mobile coverage · Offline controls and unknown outcomes checked with mocks. TypeScript, 11 Node tests, 23 Jest tests and Android export passed. One opt-in test skipped.
 - Root Maven verify, clean Fund SQL schema, local Liquibase upgrade and contract fixtures passed. Financial was packaged separately and exercised via HTTPS. Its standalone Testcontainers suite was not rerun. Mangesh owns physical device and two-session verification in M7.
+
+## B1-M7: Verify two mobile sessions through fund activation
+
+P01 My Funds 5:131 · P02 Setup and review 7:278, 7:437, 7:962 · P03 frame 51
+
+Added an opt-in two-session walkthrough in apps/mobile/test/b1-demo.test.jsx and reproduction steps in apps/mobile/README.md. The fixture accounts have separate in-memory token stores. The test renders two AppShell instances against local HTTPS Gateway, Identity, Fund, Financial and PostgreSQL. Native network state, UUIDs, SecureStore and emulator transport are substituted. Each run leaves one synthetic fund and linked pending record. Management actions now announce the fund name for screen readers.
+
+- T19 · Offline entry disabled. On remount the signed-out owner stayed out and the invitee restored independently without dashboard access.
+- P02 and T20 · Linked the offline record, saved and confirmed the opening, sealed and activated. The dashboard showed ₹4,000 cash and ₹6,000 principal for ₹10,000 total. A one-paisa imbalance and missing confirmation blocked sealing in the gateway test.
+- T12 · Bruno preparation, activation and offline record replays passed. The existing contribution remained one entry for ₹700 with zero dues in both sessions.
+- TypeScript, 11 Node tests, 24 Jest tests and contract fixtures passed. The legacy fresh-volume contribution test was skipped to preserve the populated database. No backend or schema changes.
+
+Android · assembleDebug x86_64 succeeded. ADB installed the APK on a temporary read-only API 34 emulator. Metro bundled the app and React Native logged main startup. Android system ANRs, a framebuffer error and a null accessibility root prevented visual and touch verification. Metro also warned about manifest assets. Mangesh still needs the native two-device walkthrough on responsive devices. Live Google OAuth and the native secure store remain unverified.
