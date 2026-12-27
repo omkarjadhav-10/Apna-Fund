@@ -631,3 +631,60 @@ After the provider and gateway are available, fetch a November quote
 for a real synthetic pending member, repeat in December, then switch
 funds and check that the foreign quote returns 404. Payment, receipt
 approval and activation are separate tasks.
+
+## B2-O4 · Financial advance allocation
+
+Omkar · P04 Home and Balances (frames 1 and 6), based on #30.
+The private Financial daily job uses each Active member's confirmed
+advance balance available on its IST business date. Pending payments
+and later paid dates do not increase the amount available to that run.
+The job assesses that day's charges, then applies credit to penalties,
+interest and contributions, oldest first within each type. A remaining
+balance carries forward. Catch-up has its own membership and payment
+flow.
+
+### Accounting
+
+The account lock covers charge updates, allocation rows, paired journal
+entries, income shares, the residual and the job receipt. An
+ADVANCE_USED outflow is offset by contribution, interest and penalty
+receipts. These entries reclassify held cash. A member's applied
+interest and penalty are split across the effective roster on the
+application date in whole paise. The remainder stays in the fund
+residual. The receipt and allocation links preserve which charges were
+settled, including penalties restored to an earlier assessment date.
+
+| Mixed dues fixture in paise | Cash | Principal | Dues | Unused advance | Residual |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| After confirmed advance and assessment, before application | 450000 | 600000 | 177501 | 50000 | 0 |
+| After job commit and replay | 450000 | 600000 | 127501 | 0 | 1 |
+
+The 50000 application clears 10001 of penalties, 7500 of interest and
+32499 of contributions. The two Active members receive 5000 paise each
+in penalty shares and 3750 each in interest shares. One paise remains
+undistributed. Opening net 1000000 plus 50000 in settled dues equals
+cash plus principal. Reserves and settlements remain zero. The original
+payment contributes cash on its actual paid date. Applying it later
+moves no cash.
+
+### Verification and scope
+
+Run `./mvnw.cmd -o -f services/financial-service/pom.xml verify` and
+`python contracts/check.py --bru`. PostgreSQL 17 and Financial HTTP are
+real. The tests supply the dated Fund roster over a local HTTP double.
+T7 covers the share and residual calculation, T12 and T22 cover replay,
+and T20 covers a forced share insert failure and retry. The fixtures also
+verify cross-fund isolation, carry-forward and a future-dated deposit.
+The API receipt retains advancesAppliedPaise.
+
+New allocation rows link to a dated receipt. Existing contribution
+applications remain readable with a null link under the forward-only
+migration. Opening import figures remain historical, and reversal,
+refund and direct cash receipt handling have their own policy and
+implementation tasks. The live scheduler still needs Fund's dated
+roster endpoint.
+
+All 38 Financial tests and 28 Bruno requests passed. A disposable
+PostgreSQL 17 upgrade check applied the B2-O4 SQL to the B2-O2 schema
+with a legacy application and confirmed the row survived and the receipt
+constraint applies to subsequent writes.

@@ -291,3 +291,21 @@ CREATE TABLE advance_applications (
 );
 GRANT SELECT, INSERT ON job_runs, deferred_penalties, advance_applications TO financial_runtime;
 GRANT DELETE ON deferred_penalties TO financial_runtime;
+
+--changeset omkar:b2-o4-01 dbms:postgresql
+ALTER TABLE advance_applications ADD COLUMN receipt_ledger_entry_id uuid;
+ALTER TABLE advance_applications ADD CONSTRAINT advance_application_receipt
+    FOREIGN KEY (fund_id, receipt_ledger_entry_id) REFERENCES ledger_entries(fund_id, id);
+-- Preserve the immutable contribution allocations created before receipt links.
+ALTER TABLE advance_applications ADD CONSTRAINT advance_application_has_receipt
+    CHECK (receipt_ledger_entry_id IS NOT NULL) NOT VALID;
+
+CREATE TABLE income_shares (
+    fund_id uuid NOT NULL,
+    ledger_entry_id uuid NOT NULL,
+    membership_id uuid NOT NULL,
+    amount bigint NOT NULL CHECK (amount <> 0),
+    PRIMARY KEY (fund_id, ledger_entry_id, membership_id),
+    FOREIGN KEY (fund_id, ledger_entry_id) REFERENCES ledger_entries(fund_id, id)
+);
+GRANT SELECT, INSERT ON income_shares TO financial_runtime;

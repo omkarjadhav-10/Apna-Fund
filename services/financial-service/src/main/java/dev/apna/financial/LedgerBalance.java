@@ -13,6 +13,7 @@ final class LedgerBalance {
                  FROM ledger_entries l WHERE l.fund_id=a.fund_id AND NOT l.is_opening)
               AND NOT EXISTS (SELECT FROM ledger_entries l WHERE l.fund_id=a.fund_id AND NOT l.is_opening
                   AND NOT ((l.entry_type IN ('CONTRIBUTION','ADVANCE_IN') AND l.direction='IN')
+                        OR (l.entry_type IN ('INTEREST','PENALTY') AND l.direction='IN' AND l.source_type='DAILY_JOB')
                         OR (l.entry_type='ADVANCE_USED' AND l.direction='OUT' AND l.source_type='DAILY_JOB')))
             FROM fund_accounts a WHERE a.fund_id=?
             """, Boolean.class, fund));
