@@ -61,24 +61,34 @@ class AdvanceAllocations {
 
     private EnumMap<Kind, List<Application>> plan(UUID fund, UUID member, LocalDate date) {
         var allocations = new EnumMap<Kind, List<Application>>(Kind.class);
+        // A canceled receipt cannot fund a new advance application, even during catch-up.
         long remaining = db.queryForObject("""
-            SELECT coalesce(sum(CASE WHEN entry_type='ADVANCE_IN' THEN amount ELSE -amount END),0)
-            FROM ledger_entries WHERE fund_id=? AND membership_id=? AND effective_date<=?
-                AND entry_type IN ('ADVANCE_IN','ADVANCE_USED')
+            SELECT coalesce(sum(CASE WHEN l.entry_type='ADVANCE_IN' THEN l.amount ELSE -l.amount END),0)
+            FROM ledger_entries l WHERE l.fund_id=? AND l.membership_id=? AND l.effective_date<=?
+                AND l.entry_type IN ('ADVANCE_IN','ADVANCE_USED')
+                AND NOT EXISTS (SELECT 1 FROM ledger_entries r WHERE (r.fund_id,r.reverses_id)=(l.fund_id,l.id))
             """, Long.class, fund, member, date);
         if (remaining < 0) throw new Problem(409, "UNBALANCED", "Advance balance does not reconcile.");
         if (remaining == 0) return allocations;
 
         var dues = db.query("""
-            SELECT id,type,amount-paid_amount-waived_amount FROM charges
-            WHERE fund_id=? AND membership_id=? AND charge_date<=? AND status<>'SETTLED'
-                AND type IN ('PENALTY','INTEREST','CONTRIBUTION')
-            ORDER BY CASE type WHEN 'PENALTY' THEN 0 WHEN 'INTEREST' THEN 1 ELSE 2 END, charge_date,id
+            SELECT c.id,c.type,greatest(c.amount-c.paid_amount-c.waived_amount-coalesce(history.amount,0),0)
+            FROM charges c LEFT JOIN LATERAL (
+                SELECT sum(a.amount) AS amount FROM payment_allocations a
+                JOIN payments p ON (p.fund_id,p.id)=(a.fund_id,a.payment_id)
+                JOIN payment_reversals r ON (r.fund_id,r.payment_id)=(p.fund_id,p.id)
+                WHERE (a.fund_id,a.charge_id)=(c.fund_id,c.id) AND p.status='REVERSED'
+                    AND p.paid_on<=? AND r.effective_date>?
+            ) history ON true
+            WHERE c.fund_id=? AND c.membership_id=? AND c.charge_date<=? AND c.status<>'SETTLED'
+                AND c.type IN ('PENALTY','INTEREST','CONTRIBUTION')
+            ORDER BY CASE c.type WHEN 'PENALTY' THEN 0 WHEN 'INTEREST' THEN 1 ELSE 2 END, c.charge_date,c.id
             """, (rs, i) -> new Due(rs.getObject(1, UUID.class), Kind.valueOf(rs.getString(2)), rs.getLong(3)),
-            fund, member, date);
+            date, date, fund, member, date);
 
         for (var due : dues) {
             if (remaining == 0) break;
+            if (due.amount() == 0) continue;
             long amount = Math.min(remaining, due.amount());
             allocations.computeIfAbsent(due.kind(), ignored -> new ArrayList<>())
                 .add(new Application(due.id(), amount));

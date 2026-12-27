@@ -182,7 +182,11 @@ class DailyJobs {
             SELECT c.type,c.cycle_month,c.waived_amount, coalesce(w.total,0),
                 c.amount - coalesce((SELECT sum(x.amount) FROM payment_allocations x
                     JOIN payments p ON (p.fund_id,p.id)=(x.fund_id,x.payment_id)
-                    WHERE x.fund_id=c.fund_id AND x.charge_id=c.id AND p.status='CONFIRMED' AND p.paid_on<?),0)
+                    WHERE x.fund_id=c.fund_id AND x.charge_id=c.id AND p.paid_on<?
+                        AND (p.status='CONFIRMED' OR (p.status='REVERSED' AND EXISTS (
+                            SELECT 1 FROM payment_reversals r WHERE (r.fund_id,r.payment_id)=(p.fund_id,p.id)
+                                AND r.effective_date>?
+                        )))),0)
                 - coalesce((SELECT sum(x.amount) FROM advance_applications x
                     WHERE x.fund_id=c.fund_id AND x.charge_id=c.id AND x.business_date<=?),0)
                 - coalesce(w.effective,0) AS due
@@ -194,7 +198,7 @@ class DailyJobs {
             """, (rs, i) -> {
                 if (rs.getLong(3) != rs.getLong(4)) throw conflict("POLICY_UNRESOLVED");
                 return new PenaltyDue(rs.getString(1), rs.getObject(2, LocalDate.class), rs.getLong(5));
-            }, date, date, date, fund, member, date);
+            }, date, date, date, date, fund, member, date);
         long overdue = 0;
         long coverage = 0;
         for (var due : dues) {
