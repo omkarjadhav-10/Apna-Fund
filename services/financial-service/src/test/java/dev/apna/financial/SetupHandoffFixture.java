@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** B1-O6. Fund creation, draft retrieval and Live access can run against the packaged service. */
+/** B1-O6. Fund creation, draft retrieval and Setup or Live access can run against the packaged service. */
 final class SetupHandoffFixture implements AutoCloseable {
     final JsonNode setup;
     final UUID id;
@@ -19,7 +19,6 @@ final class SetupHandoffFixture implements AutoCloseable {
     private final HttpContext access;
     private final HttpContext drafts;
     volatile int roster = 1;
-    volatile boolean forwardSetupAccess;
     private volatile boolean live;
 
     SetupHandoffFixture() throws Exception {
@@ -54,7 +53,8 @@ final class SetupHandoffFixture implements AutoCloseable {
     }
 
     private void access(HttpExchange exchange) throws IOException {
-        if ((live || forwardSetupAccess) && liveFund != null) {
+        // Use the real provider unless the test is injecting a newer Setup roster.
+        if (liveFund != null && (live || roster == 1)) {
             liveFund.forward(exchange);
             return;
         }

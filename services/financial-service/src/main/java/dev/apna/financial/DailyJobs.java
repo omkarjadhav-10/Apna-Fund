@@ -16,11 +16,15 @@ class DailyJobs {
 
     private record Rules(long contribution, int deadline, int grace, long penalty, Long cap) {}
     private record Deferred(UUID membership, LocalDate date, long amount) {}
-    private record Due(UUID id, String type, long amount) {}
     private record Loan(UUID id, UUID member, long principal, int rate) {}
 
     private final JdbcTemplate db;
-    DailyJobs(JdbcTemplate db) { this.db = db; }
+    private final AdvanceAllocations advanceAllocations;
+
+    DailyJobs(JdbcTemplate db, AdvanceAllocations advanceAllocations) {
+        this.db = db;
+        this.advanceAllocations = advanceAllocations;
+    }
 
     Receipt completed(UUID fund, LocalDate date, long roster) {
         var rows = db.query("""
@@ -71,7 +75,6 @@ class DailyJobs {
 
         int contributions = 0;
         int interest = 0;
-        long advances = 0;
         if (date.getDayOfMonth() == 1) {
             for (UUID member : snapshot.effectiveRoster().stream().sorted().toList()) {
                 contributions += charge(fund, member, date, "CONTRIBUTION", null, rules.contribution());
@@ -79,12 +82,8 @@ class DailyJobs {
             interest = assessInterest(fund, date, snapshot, account.getFirst());
         }
 
-        if (date.getDayOfMonth() == 1) {
-            for (UUID member : snapshot.effectiveRoster().stream().sorted().toList()) {
-                advances = Math.addExact(advances, applyAdvance(fund, run, member, date));
-            }
-        }
         int penalties = assessPenalties(fund, date, snapshot, rules);
+        long advances = advanceAllocations.apply(fund, run, date, snapshot.effectiveRoster());
         if (!LedgerBalance.reconciles(db, fund)) throw conflict("UNBALANCED");
         db.update("""
             INSERT INTO job_runs VALUES (?,?,?,?,?,?,?,?)
@@ -217,48 +216,6 @@ class DailyJobs {
     }
 
     private record PenaltyDue(String type, LocalDate month, long amount) {}
-
-    private long applyAdvance(UUID fund, UUID run, UUID member, LocalDate date) {
-        long remaining = db.queryForObject("""
-            SELECT coalesce(sum(CASE WHEN entry_type='ADVANCE_IN' THEN amount ELSE -amount END),0)
-            FROM ledger_entries WHERE fund_id=? AND membership_id=? AND effective_date<=?
-                AND entry_type IN ('ADVANCE_IN','ADVANCE_USED')
-            """, Long.class, fund, member, date);
-        if (remaining < 0) throw conflict("UNBALANCED");
-        long applied = 0;
-        if (remaining > 0) {
-            var charges = db.query("""
-                SELECT id,type,amount-paid_amount-waived_amount FROM charges
-                WHERE fund_id=? AND membership_id=? AND charge_date<=? AND status<>'SETTLED'
-                ORDER BY CASE type WHEN 'PENALTY' THEN 0 WHEN 'INTEREST' THEN 1 ELSE 2 END, charge_date,id
-                """, (rs, i) -> new Due(rs.getObject(1, UUID.class), rs.getString(2), rs.getLong(3)),
-                fund, member, date);
-            for (var due : charges) {
-                if (remaining == 0) break;
-                // Interest and penalty receipts need income shares. Never skip them.
-                if (!due.type().equals("CONTRIBUTION")) throw conflict("POLICY_UNRESOLVED");
-                long amount = Math.min(remaining, due.amount());
-                db.update("UPDATE charges SET paid_amount=paid_amount+? WHERE fund_id=? AND id=?",
-                    amount, fund, due.id());
-                db.update("INSERT INTO advance_applications VALUES (?,?,?,?,?)", fund, run, due.id(), date, amount);
-                remaining -= amount;
-                applied = Math.addExact(applied, amount);
-            }
-        }
-        if (applied > 0) {
-            journal(fund, run, member, date, "ADVANCE_USED", "OUT", applied);
-            journal(fund, run, member, date, "CONTRIBUTION", "IN", applied);
-        }
-        return applied;
-    }
-
-    private void journal(UUID fund, UUID run, UUID member, LocalDate date, String type, String direction, long amount) {
-        db.update("""
-            INSERT INTO ledger_entries (fund_id,operation_id,entry_type,direction,amount,membership_id,source_type,
-                                        source_id,effective_date)
-            VALUES (?,?,?,?,?,?,'DAILY_JOB',?,?)
-            """, fund, run, type, direction, amount, member, run, date);
-    }
 
     private static Problem conflict(String code) {
         return new Problem(409, code, "Daily cycle cannot proceed with the current state.");

@@ -1101,14 +1101,6 @@ class SubmissionTest {
             var compact = JSON.createObjectNode().put("actorId", value("adminId")).put("rosterVersion", 1);
             assertHidden(bootstrap(UUID.randomUUID(), key, compact, INBOUND, ADMIN));
             assertThat(bootstrap(id, key, compact, INBOUND, MEMBER).getStatusCode().value()).isEqualTo(403);
-            if (liveFund != null) {
-                // Confirm today's real provider boundary before supplying the Setup snapshot.
-                fixture.forwardSetupAccess = true;
-                assertHidden(bootstrap(id, key, compact, INBOUND, ADMIN));
-                assertThat(db.queryForObject("select count(*) from fund_accounts where fund_id=?",
-                    Integer.class, id)).isZero();
-                fixture.forwardSetupAccess = false;
-            }
             var account = ok(bootstrap(id, key, compact, INBOUND, ADMIN));
             assertThat(ok(bootstrap(id, key, compact, INBOUND, ADMIN))).isEqualTo(account);
             var expanded = compact.deepCopy();
@@ -1485,6 +1477,136 @@ class SubmissionTest {
             assertThat(result.at("/periods/0/subtotalPaise").asText()).isEqualTo("55340232221128654842");
             fixtureSql("DELETE FROM opening_seals WHERE fund_id='" + id + "'");
             assertHidden(catchUp(id, "?asOf=2026-12-01", MEMBER));
+        }
+    }
+
+    private void fundAdvance(UUID fundId, long amount) {
+        UUID member = UUID.fromString("00000000-0000-0000-0000-000000000012");
+        var snapshot = new FundAccess.Snapshot(member, "MEMBER", "ACTIVE", "LIVE", 7, java.util.Set.of(member));
+        var pending = submissions.record(fundId, UUID.fromString(value("memberId")), snapshot, UUID.randomUUID(),
+            amount, "advance-fixture", LocalDate.parse("2026-12-01"));
+        confirmations.confirm(fundId, UUID.fromString(value("adminId")), UUID.randomUUID(),
+            paymentQueries.payment(fundId, pending.id()));
+    }
+
+    private void advanceCharges(UUID fundId) {
+        UUID member = UUID.fromString("00000000-0000-0000-0000-000000000012");
+        db.update("""
+            INSERT INTO charges(fund_id,membership_id,type,cycle_month,charge_date,amount)
+            VALUES (?,?,'CONTRIBUTION','2026-11-01','2026-11-01',20000),
+                   (?,?,'PENALTY','2026-11-01','2026-11-30',5001)
+            """, fundId, member, fundId, member);
+    }
+
+    @Test
+    void advanceAllocatesPenaltyInterestAndOldestContributionWithShares() throws Exception {
+        UUID id = dailyFund(true), other = dailyFund(false);
+        var roster = dailyRoster(id);
+        try {
+            fundAdvance(id, 50000);
+            fundAdvance(other, 20000);
+            advanceCharges(id);
+            JsonNode result;
+            try (var requests = Executors.newVirtualThreadPerTaskExecutor()) {
+                var first = requests.submit(() -> financialDay(id, "2026-12-01", 7, JOBS));
+                result = ok(financialDay(id, "2026-12-01", 7, JOBS));
+                assertThat(ok(first.get())).isEqualTo(result);
+            }
+            assertThat(result.path("advancesAppliedPaise").asText()).isEqualTo("50000");
+            assertThat(ok(financialDay(id, "2026-12-01", 7, JOBS))).isEqualTo(result);
+            assertThat(db.queryForList("""
+                SELECT paid_amount FROM charges WHERE fund_id=? AND membership_id='00000000-0000-0000-0000-000000000012'
+                ORDER BY type,charge_date
+                """, Long.class, id)).containsExactly(20000L, 12499L, 7500L, 5001L, 5000L);
+            assertThat(db.queryForList("""
+                SELECT entry_type FROM ledger_entries WHERE fund_id=? AND source_type='DAILY_JOB' ORDER BY entry_type
+                """, String.class, id)).containsExactly("ADVANCE_USED", "CONTRIBUTION", "INTEREST", "PENALTY");
+            assertThat(db.queryForList("""
+                SELECT sum(s.amount) FROM income_shares s JOIN ledger_entries l
+                  ON (l.fund_id,l.id)=(s.fund_id,s.ledger_entry_id)
+                WHERE s.fund_id=? GROUP BY l.entry_type ORDER BY l.entry_type
+                """, Long.class, id)).containsExactly(7500L, 10000L);
+            assertThat(db.queryForList("""
+                SELECT l.entry_type FROM advance_applications a JOIN ledger_entries l
+                  ON (l.fund_id,l.id)=(a.fund_id,a.receipt_ledger_entry_id)
+                JOIN charges c ON (c.fund_id,c.id)=(a.fund_id,a.charge_id)
+                WHERE a.fund_id=? AND l.entry_type=c.type AND l.effective_date=a.business_date
+                ORDER BY a.amount
+                """, String.class, id)).containsExactly("PENALTY", "PENALTY", "INTEREST",
+                    "CONTRIBUTION", "CONTRIBUTION");
+            assertThat(db.queryForObject("""
+                SELECT cash=450000 AND outstanding_principal=600000 AND residual=1 FROM fund_accounts WHERE fund_id=?
+                """, Boolean.class, id)).isTrue();
+            assertThat(db.queryForObject("select count(*) from advance_applications where fund_id=?",
+                Integer.class, other)).isZero();
+            assertThat(db.queryForObject("select cash from fund_accounts where fund_id=?", Long.class, other))
+                .isEqualTo(1020000L);
+        } finally {
+            fund.removeContext(roster);
+        }
+    }
+
+    @Test
+    void advanceShareFailureRollsBackChargesJournalAndJobReceipt() throws Exception {
+        UUID id = dailyFund(true);
+        var roster = dailyRoster(id);
+        try {
+            fundAdvance(id, 50000);
+            advanceCharges(id);
+            fixtureSql("ALTER TABLE income_shares ADD CONSTRAINT fixture_fail_share CHECK (amount < 0)");
+            try {
+                assertThat(financialDay(id, "2026-12-01", 7, JOBS).getStatusCode().value()).isEqualTo(503);
+            } finally {
+                fixtureSql("ALTER TABLE income_shares DROP CONSTRAINT fixture_fail_share");
+            }
+            assertThat(db.queryForList("select paid_amount from charges where fund_id=?",
+                Long.class, id)).containsExactly(0L, 0L);
+            assertThat(db.queryForObject("select count(*) from advance_applications where fund_id=?",
+                Integer.class, id)).isZero();
+            assertThat(db.queryForObject("select count(*) from job_runs where fund_id=?", Integer.class, id)).isZero();
+            assertThat(db.queryForObject("select count(*) from ledger_entries where fund_id=? and source_type='DAILY_JOB'",
+                Integer.class, id)).isZero();
+            assertThat(db.queryForObject("select cash=450000 and residual=0 from fund_accounts where fund_id=?",
+                Boolean.class, id)).isTrue();
+            assertThat(ok(financialDay(id, "2026-12-01", 7, JOBS)).path("advancesAppliedPaise").asText())
+                .isEqualTo("50000");
+        } finally {
+            fund.removeContext(roster);
+        }
+    }
+
+    @Test
+    void advanceCarriesForwardSurplusAndIgnoresFutureDatedCash() throws Exception {
+        UUID id = dailyFund(false);
+        var roster = dailyRoster(id);
+        try {
+            fundAdvance(id, 82000);
+            UUID member = UUID.fromString("00000000-0000-0000-0000-000000000012");
+            UUID actor = UUID.fromString(value("memberId"));
+            var snapshot = new FundAccess.Snapshot(member, "MEMBER", "ACTIVE", "LIVE", 7, java.util.Set.of(member));
+            var future = submissions.record(id, actor, snapshot, UUID.randomUUID(), 3000, "future-advance",
+                LocalDate.parse("2026-12-03"));
+            confirmations.confirm(id, UUID.fromString(value("adminId")), UUID.randomUUID(),
+                paymentQueries.payment(id, future.id()));
+            assertThat(ok(financialDay(id, "2026-12-01", 7, JOBS)).path("advancesAppliedPaise").asText())
+                .isEqualTo("70000");
+            fixtureSql("UPDATE fund_rules SET penalty_per_day=0 WHERE fund_id='" + id + "'");
+            db.update("""
+                INSERT INTO charges(fund_id,membership_id,type,cycle_month,charge_date,amount)
+                VALUES (?,?,'CONTRIBUTION','2026-11-01','2026-12-02',15000)
+                """, id, member);
+            assertThat(ok(financialDay(id, "2026-12-02", 7, JOBS)).path("advancesAppliedPaise").asText())
+                .isEqualTo("12000");
+            // Leave the third-day deposit available until its actual paid date.
+            assertThat(ok(financialDay(id, "2026-12-03", 7, JOBS)).path("advancesAppliedPaise").asText())
+                .isEqualTo("3000");
+            assertThat(db.queryForObject("select cash from fund_accounts where fund_id=?", Long.class, id))
+                .isEqualTo(1085000L);
+            assertThat(db.queryForObject("""
+                SELECT sum(amount) FROM ledger_entries WHERE fund_id=? AND entry_type='ADVANCE_USED'
+                """, Long.class, id)).isEqualTo(85000L);
+        } finally {
+            fund.removeContext(roster);
         }
     }
 }
