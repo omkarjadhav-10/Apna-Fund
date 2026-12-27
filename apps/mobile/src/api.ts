@@ -98,3 +98,32 @@ export async function addOffline(token: string, fundId: string, key: string, dis
   });
   return response.json();
 }
+
+export type OpeningStatus = {
+  fundId: string;
+  status: "DRAFT" | "UNBALANCED" | "CONFIRMATIONS_PENDING" | "READY_TO_SEAL" | "STALE_ROSTER" | "SEALED";
+  confirmedCount: number;
+  requiredCount: number;
+};
+
+export async function readOpening(token: string, id: string): Promise<OpeningStatus | { status: "NONE" }> {
+  try {
+    const result = await request("/funds/" + encodeURIComponent(id) + "/opening-balances", {
+      headers: { Authorization: "Bearer " + token },
+    });
+    const progress: OpeningStatus = await result.json();
+    if (progress.fundId !== id) throw new Error("Invalid opening progress");
+    return progress;
+  } catch (error) {
+    if (error instanceof Error && error.message === "404") return { status: "NONE" };
+    throw error;
+  }
+}
+
+export async function prepareOpening(token: string, id: string) {
+  await request("/funds/" + encodeURIComponent(id) + "/prepare-opening", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: "{}",
+  });
+}

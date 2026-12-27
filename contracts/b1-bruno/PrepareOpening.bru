@@ -1,0 +1,31 @@
+meta {
+  name: Replay opening preparation
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/funds/{{fundId}}/prepare-opening
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{issuerToken}}
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test("Same zero account and opening batch", () => {
+    expect(res.getStatus()).to.equal(201);
+    const receipt = res.getBody();
+    for (const field of ["fundId", "accountId", "openingBatchId"])
+      expect(receipt[field]).to.equal(bru.getEnvVar(field));
+    expect(receipt.cashPaise).to.equal("0");
+    expect(receipt.outstandingPrincipalPaise).to.equal("0");
+    expect(receipt.batchVersion).to.equal(1);
+  });
+}

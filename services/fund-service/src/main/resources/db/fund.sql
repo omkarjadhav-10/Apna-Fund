@@ -88,3 +88,12 @@ ALTER TABLE invitations ADD COLUMN target_membership_id uuid REFERENCES membersh
 ALTER TABLE invitations ADD COLUMN accepted_status text;
 GRANT UPDATE (user_id, link_invitation) ON memberships TO fund_runtime;
 GRANT UPDATE (accepted_status) ON invitations TO fund_runtime;
+
+--changeset shiudkar9673:fund-006
+CREATE TABLE opening_requests (
+    fund_id uuid PRIMARY KEY REFERENCES setup_requests(fund_id),
+    actor_id uuid NOT NULL,
+    roster_version bigint NOT NULL CHECK (roster_version > 0),
+    request_key uuid UNIQUE NOT NULL DEFAULT gen_random_uuid()
+);
+GRANT SELECT, INSERT ON opening_requests TO fund_runtime;

@@ -49,13 +49,20 @@ spring:
               predicates:
                 - Method=POST
                 - Path=/api/v1/funds/{fundId}/invitations,/api/v1/invitations/{code}/accept
+            - id: prepare-opening
+              metadata:
+                response-timeout: 15000
+              uri: ${FUND_URL:https://localhost:8082}
+              predicates:
+                - Method=POST
+                - Path=/api/v1/funds/{fundId}/prepare-opening
             - id: financial-read
               metadata:
                 response-timeout: 15000
               uri: ${FINANCIAL_URL:https://localhost:8083}
               predicates:
                 - Method=GET
-                - Path=/api/v1/funds/{fundId}/dashboard,/api/v1/funds/{fundId}/payments,/api/v1/funds/{fundId}/ledger
+                - Path=/api/v1/funds/{fundId}/dashboard,/api/v1/funds/{fundId}/payments,/api/v1/funds/{fundId}/ledger,/api/v1/funds/{fundId}/opening-balances
             - id: financial-write
               uri: ${FINANCIAL_URL:https://localhost:8083}
               predicates:

@@ -1,0 +1,15 @@
+export const opening = {
+  title: "Opening balances",
+  start: "Prepare opening balances",
+  hint: "Create a draft with zero starting balances. Your fund stays in Setup.",
+  busy: "Preparing…",
+  unknown: "We couldn’t confirm the result. Check progress before trying again.",
+  conflict: "The fund details changed. Check the saved setup before continuing.",
+  confirmed: "Confirmations",
+  DRAFT: "Draft prepared",
+  UNBALANCED: "Balances need review",
+  CONFIRMATIONS_PENDING: "Waiting for confirmations",
+  READY_TO_SEAL: "Ready for final review",
+  STALE_ROSTER: "Membership changed. Review balances again.",
+  SEALED: "Opening balances sealed",
+};
