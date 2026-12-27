@@ -5,7 +5,7 @@ import { InvitationScreen } from "./src/features/funds/InvitationScreen";
 import { OfflineMembers } from "./src/features/funds/OfflineMembers";
 import { invitations, offline } from "./src/features/funds/invitationText";
 import { SetupScreen } from "./src/features/funds/SetupScreen";
-import { labels, type Setup } from "./src/features/funds/setup";
+import { labels } from "./src/features/funds/setup";
 import { FundHome } from "./src/features/home/FundHome";
 import { createFundClient } from "./src/features/funds/client";
 import { googleClientId, googleToken } from "./src/features/auth/google";
@@ -22,7 +22,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
   const [showProfile, setShowProfile] = useState(false);
   const [people, setPeople] = useState<Fund | null>(null);
   const [invite, setInvite] = useState<Fund | "accept" | null>(null);
-  const [draft, setDraft] = useState<"new" | Setup | null>(null);
+  const [draft, setDraft] = useState<"new" | Fund | null>(null);
   const [funds, setFunds] = useState<Fund[]>([]);
   const [selection, setSelection] = useState<{
     fund: Fund; client: ReturnType<typeof createFundClient>;
@@ -66,7 +66,7 @@ export function AppShell({ auth }: { auth: typeof session }) {
   function select(fund: Fund) {
     if (!token || fund.status === "CATCH_UP_DUE") return;
     if (fund.setup) {
-      setDraft(fund.setup);
+      setDraft(fund);
       return;
     }
     const client = createFundClient(fund.id, async (path, options) => {
@@ -156,7 +156,8 @@ export function AppShell({ auth }: { auth: typeof session }) {
               setInvite(null);
               if (refresh) void open(async () => token);
             }} />}
-          {draft && <SetupScreen token={token} existing={draft === "new" ? undefined : draft}
+          {draft && <SetupScreen token={token} existing={draft === "new" ? undefined : draft.setup}
+            fundId={draft === "new" ? undefined : draft.id}
             close={refresh => {
               setDraft(null);
               if (refresh) void open(async () => token);

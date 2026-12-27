@@ -3,11 +3,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { AppShell } from "../App";
 import { SetupScreen } from "../src/features/funds/SetupScreen";
 import { labels as t, prepare, initialRules } from "../src/features/funds/setup";
-import { createFund, getFunds } from "../src/api";
+import { opening } from "../src/features/funds/openingText";
+import { createFund, readOpening, prepareOpening, getFunds } from "../src/api";
 
 jest.mock("expo-network", () => ({ useNetworkState: () => ({ isConnected: true }) }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "setup-key" }));
 jest.mock("../src/api", () => ({
+  readOpening: jest.fn(async () => ({ status: "NONE" })),
+  prepareOpening: jest.fn(),
   createFund: jest.fn(),
   getFunds: jest.fn(),
   getProfile: async () => ({ id: "user", name: "Tester", email: "member@example.invalid" }),
@@ -47,6 +50,7 @@ test("P02 reviews input and retries a lost save with exactly one key", async () 
   await waitFor(() => expect(screen.getByText(t.saved)).toBeTruthy());
   expect(createFund.mock.calls[0]).toEqual(createFund.mock.calls[1]);
   expect(createFund.mock.calls[0][1].rules.interestRateBps).toEqual(125);
+  await screen.findByText(opening.start);
   press(t.done);
   expect(close).toHaveBeenCalledWith(true);
 });
@@ -58,9 +62,24 @@ test("My Funds reopens a Setup fund without the Live payment controls", async ()
   });
   render(<AppShell auth={{ restore: async () => "fixture" }} />);
   fireEvent.press(await screen.findByText(setup.name));
+  await screen.findByText(opening.start);
   expect(screen.getByText(setup.startDate)).toBeTruthy();
   expect(screen.getByText("₹500")).toBeTruthy();
   expect(screen.getByText("₹700")).toBeTruthy();
   expect(screen.queryByText("View ledger")).toBeNull();
   expect(screen.queryByText(t.save)).toBeNull();
+});
+
+test("lost opening response recovers the draft without preparing twice", async () => {
+  const setup = require("../../../contracts/setup-v1.json");
+  prepareOpening.mockRejectedValueOnce(new Error("timeout"));
+  readOpening.mockResolvedValueOnce({ status: "NONE" })
+    .mockResolvedValueOnce({ fundId: "one", status: "DRAFT", confirmedCount: 0, requiredCount: 1 });
+  render(<SetupScreen token="fixture" existing={setup} fundId="one" close={jest.fn()} />);
+  fireEvent.press(await screen.findByText(opening.start));
+  await screen.findByText(opening.DRAFT);
+  expect(screen.getByText("0 / 1")).toBeTruthy();
+  expect(screen.queryByText(opening.start)).toBeNull();
+  expect(prepareOpening).toHaveBeenCalledTimes(1);
+  expect(prepareOpening).toHaveBeenCalledWith("fixture", "one");
 });

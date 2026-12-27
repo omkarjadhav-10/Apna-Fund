@@ -1,5 +1,8 @@
 # Run from the repository root after infrastructure/setup.ps1.
 $ErrorActionPreference = 'Stop'
+if (!(Select-String -Path .env -Pattern '^FINANCIAL_BOOTSTRAP_TOKEN=.+' -Quiet)) {
+    Add-Content -Encoding ascii .env ("FINANCIAL_BOOTSTRAP_TOKEN=" + [guid]::NewGuid().ToString('N'))
+}
 $settings = @{}
 foreach ($line in Get-Content .env) {
     if ($line -match '^FINANCIAL_KEYSTORE_PASSWORD=(.*)') { $settings.FINANCIAL_KEYSTORE_PASSWORD = $Matches[1] }
