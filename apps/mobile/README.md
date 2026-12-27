@@ -73,3 +73,27 @@ $env:NODE_EXTRA_CA_CERTS = (Resolve-Path .local/gateway.pem).Path
 node infrastructure/check-invitations.mjs --offline --bru
 node infrastructure/check-invitations.mjs --bru
 ```
+
+## B1 two-session verification
+
+Use the local Identity fixture and start the four services with PostgreSQL as described in [local setup](../../docs/LOCAL_SETUP.md). Apply Financial migrations, rerun its local setup and use the compose overlay from [opening preparation](../../contracts/prepare-opening-v1.md). Keep both Google client ID variables unset for fixture testing. From the repository root in a fresh PowerShell session run
+
+```powershell
+$env:NODE_EXTRA_CA_CERTS = (Resolve-Path .local/gateway.pem).Path
+$env:APNA_B1_DEMO = '1'
+Set-Location apps/mobile
+.\node_modules\.bin\jest.cmd --preset jest-expo --runInBand test/b1-demo.test.jsx
+```
+
+Each run leaves a uniquely named synthetic Live fund with one pending linked membership. Existing demo contributions stay untouched. This test uses both React Native app shells and real HTTPS services. Node supplies the emulator address translation, UUIDs and TLS transport. Connectivity and the two secure stores are simulated. The older APNA_LOCAL_DEMO contribution scenario requires its own fresh fixture and should stay disabled on a populated database.
+
+### Repeat on Android
+
+Use two independent Android emulator sessions, each with the current debug build, the local certificate and its own Metro reverse mapping. Keep codes private. Local fixture names identify accounts, while roles depend on the selected fund.
+
+1. Sign in as Outsider on A and Admin on B. On A create a uniquely named fund starting 2026-01-15 with ₹700 monthly, 1% interest, ₹10,000 loan limit and deadline day 10. Save Setup and return to My Funds. B should have no entry for this name.
+2. On A use Offline members for this fund, add Local guest, then link the record to local-admin@example.invalid. On B accept the code. Confirm that A sees Account linked and B sees Catch-up due without a fund button. Check that the screen reader distinguishes the management buttons by fund.
+3. On A reopen Setup and prepare the draft. Disconnect A and verify entry is disabled. Reconnect, refresh and enter the same cutoff and join date, ₹4,000 cash, ₹10,000 contributions and a ₹6,000 loan at 1% due 2027-01-15. Leave the other amounts at zero. Preview a one-paisa shortfall first and verify saving is disabled. Correct it and save.
+4. Review and confirm the creator's figures. Seal and go live separately. Expect ₹10,000 total, ₹4,000 cash and ₹6,000 on loan. Sign out on A, relaunch both apps and verify only B restores a session. B must still have no access to the new dashboard. Sign out on B.
+
+For negative API and replay cases use [the go-live checks](../../contracts/go-live-v1.md) with --live --bru. No UPI app or actual transfer is needed.
