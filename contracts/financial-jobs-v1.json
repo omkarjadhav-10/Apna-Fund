@@ -1,0 +1,503 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Financial daily jobs and catch-up",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/internal/v1/funds/{fundId}/daily-jobs/{businessDate}": {
+      "post": {
+        "operationId": "RunFinancialDay",
+        "description": "Private Financial scheduler only. Reconcile one eligible IST date per fund in sequence. A matching retry returns the original committed receipt.",
+        "security": [
+          {
+            "schedulerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "fundId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000301",
+            "in": "path"
+          },
+          {
+            "name": "businessDate",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-01",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          },
+          "200": {
+            "description": "Committed daily cycle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "fundId",
+                    "businessDate",
+                    "runId",
+                    "rosterVersion",
+                    "contributionsCreated",
+                    "interestCreated",
+                    "penaltiesCreated",
+                    "advancesAppliedPaise"
+                  ],
+                  "properties": {
+                    "fundId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "businessDate": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "runId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "rosterVersion": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "contributionsCreated": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "interestCreated": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "penaltiesCreated": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "advancesAppliedPaise": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
+                    }
+                  }
+                },
+                "example": {
+                  "fundId": "00000000-0000-0000-0000-000000000301",
+                  "businessDate": "2026-12-01",
+                  "runId": "00000000-0000-0000-0000-000000000311",
+                  "rosterVersion": 7,
+                  "contributionsCreated": 2,
+                  "interestCreated": 1,
+                  "penaltiesCreated": 0,
+                  "advancesAppliedPaise": "0"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "rosterVersion"
+                ],
+                "properties": {
+                  "rosterVersion": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "example": {
+                "rosterVersion": 7
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/funds/{fundId}/catch-up": {
+      "get": {
+        "operationId": "QuoteCatchUp",
+        "description": "Own CATCH_UP_DUE membership of a Live fund. Preview only. Recalculate against the actual payment date when recording payment in a later slice.",
+        "security": [
+          {
+            "memberBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "fundId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "00000000-0000-0000-0000-000000000301",
+            "in": "path"
+          },
+          {
+            "name": "asOf",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-20",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/401"
+          },
+          "404": {
+            "$ref": "#/components/responses/404"
+          },
+          "409": {
+            "$ref": "#/components/responses/409"
+          },
+          "422": {
+            "$ref": "#/components/responses/422"
+          },
+          "503": {
+            "$ref": "#/components/responses/503"
+          },
+          "200": {
+            "description": "Own catch-up quote",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "fundId",
+                    "membershipId",
+                    "asOf",
+                    "joinedOn",
+                    "fromMonth",
+                    "throughMonth",
+                    "totalPaise",
+                    "periods"
+                  ],
+                  "properties": {
+                    "fundId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "membershipId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "asOf": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "joinedOn": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "fromMonth": {
+                      "type": "string",
+                      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                    },
+                    "throughMonth": {
+                      "type": "string",
+                      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                    },
+                    "totalPaise": {
+                      "type": "string",
+                      "pattern": "^(0|[1-9][0-9]*)$"
+                    },
+                    "periods": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "fromMonth",
+                          "throughMonth",
+                          "months",
+                          "monthlyContributionPaise",
+                          "subtotalPaise"
+                        ],
+                        "properties": {
+                          "fromMonth": {
+                            "type": "string",
+                            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                          },
+                          "throughMonth": {
+                            "type": "string",
+                            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                          },
+                          "months": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "monthlyContributionPaise": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          },
+                          "subtotalPaise": {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)$"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "fundId": "00000000-0000-0000-0000-000000000301",
+                  "membershipId": "00000000-0000-0000-0000-000000000312",
+                  "asOf": "2026-12-20",
+                  "joinedOn": "2026-11-30",
+                  "fromMonth": "2026-01",
+                  "throughMonth": "2026-12",
+                  "totalPaise": "720000",
+                  "periods": [
+                    {
+                      "fromMonth": "2026-01",
+                      "throughMonth": "2026-06",
+                      "months": 6,
+                      "monthlyContributionPaise": "50000",
+                      "subtotalPaise": "300000"
+                    },
+                    {
+                      "fromMonth": "2026-07",
+                      "throughMonth": "2026-12",
+                      "months": 6,
+                      "monthlyContributionPaise": "70000",
+                      "subtotalPaise": "420000"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "schedulerBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "memberBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "responses": {
+      "401": {
+        "description": "Authentication required.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "UNAUTHENTICATED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "UNAUTHENTICATED",
+              "message": "Authentication required.",
+              "traceId": "b2-fixture"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "Resource not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_FOUND"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "NOT_FOUND",
+              "message": "Resource not found.",
+              "traceId": "b2-fixture"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "Refresh current state or resolve the blocking condition.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "KEY_CONFLICT",
+                    "STALE_VERSION",
+                    "PREDECESSOR_PENDING",
+                    "RULE_HISTORY_INCOMPLETE",
+                    "POLICY_UNRESOLVED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "KEY_CONFLICT",
+              "message": "Refresh current state or resolve the blocking condition.",
+              "traceId": "b2-fixture"
+            }
+          }
+        }
+      },
+      "422": {
+        "description": "Invalid business date or input.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "VALIDATION_FAILED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "VALIDATION_FAILED",
+              "message": "Invalid business date or input.",
+              "traceId": "b2-fixture"
+            }
+          }
+        }
+      },
+      "503": {
+        "description": "Dependency unavailable.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message",
+                "traceId"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "UNAVAILABLE"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "traceId": {
+                  "type": "string"
+                }
+              }
+            },
+            "example": {
+              "code": "UNAVAILABLE",
+              "message": "Dependency unavailable.",
+              "traceId": "b2-fixture"
+            }
+          }
+        }
+      }
+    }
+  }
+}

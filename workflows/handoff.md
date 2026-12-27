@@ -467,3 +467,63 @@ A newer code supersedes the previous one. Role and fund checks protect the list 
 Maven verify, TypeScript, 11 Node tests, 18 standard Jest tests and Android bundle export passed. Local HTTPS on upgraded PostgreSQL covered replay, original ID and date, wrong email and fund, stale code, one-time acceptance, and regular invitations. Bruno verified offline creation replay and ordinary invitation issue and acceptance.
 
 Same-name and duplicate-account checks passed. The second record stayed unlinked after a conflicting account claim. Native device sign-in, imported balances, the opt-in payment demo and the separate Financial suite were not exercised for M4. The live Financial 503 noted in M3 remains a separate follow-up.
+
+## B1-O7 · Financial end-to-end verification and handoff
+
+Omkar · Based on #24 and verified with the Fund changes from #25. Covers P01
+My Funds (5:131), P02 Opening balances and review (7:437, 7:506, 7:962), and
+P05 payment submission and review. See the B1-O4 and B1-O6 handoffs for the
+provider contract and call order.
+
+### Reproduce
+
+From the repository root with JDK 21 and Docker, build the Fund JAR on the same
+checkout used by the Financial tests. Omit -o with a cold Maven cache.
+
+```powershell
+./mvnw.cmd -o -pl services/fund-service package
+./mvnw.cmd -o -f services/financial-service/pom.xml "-Db1.liveFund=true" verify
+./mvnw.cmd -o -f services/financial-service/pom.xml verify
+python contracts/check.py --bru
+```
+
+The packaged-provider suite uses real Financial HTTP, separate databases on
+disposable PostgreSQL 17, and the Fund JAR for Setup creation and retrieval
+and Live access over HTTPS. The fixture supplies Setup membership and applies
+the lifecycle change in the disposable Fund database after seal verification.
+The default suite uses a Fund HTTP double. Bruno checks contract examples on
+loopback. No physical payment is involved.
+
+### Financial evidence
+
+| Scenario | Result |
+| --- | --- |
+| P02 Setup import and retry | The Fund creation replay returns the same ID. Financial imports the January 15 start, the 50000 and 70000 paise contribution periods, and all seven rule fields. Compact and expanded retries return the same account. |
+| P02 opening review and seal | A one-paisa shortfall blocks sealing. Corrections invalidate old confirmations. The verified opening has one 400000 paise journal row and four Financial operations. The dashboard remains hidden until the fixture marks the fund Live. |
+| T11 and T12 two-fund isolation | The same key and synthetic reference can be used in A and B. A ends at 470000 cash, 600000 principal and zero dues. B ends at 300000 cash, zero principal and zero dues. Replays do not add journal rows and foreign resources return 404. |
+| T20 rollback and concurrent posting | B commits while A waits for its account lock. A then rolls back on a one-paisa imbalance. The original key succeeds after correction. B remains reconciled. |
+| T23 reference privacy | The shared actor can see A's full reference as assigned reviewer. B masks its reference for the same actor and returns 403 on an unauthorized confirmation. |
+
+### Outstanding integration
+
+The actual Fund access endpoint returns 404 for a valid Setup Admin. The
+Financial bootstrap test checks that this leaves the account count at zero
+before enabling the Setup fixture. Mangesh owns Setup access and Fund's
+go-live transition. The first shared check is to create a Setup fund, bootstrap
+with its delegated Admin, enter and confirm opening figures, then verify the
+seal with the expected batch and current roster before Fund transitions to Live.
+Confirm the dashboard and payment flow after that transition.
+
+Invitation redemption, gateway routing and Android switching are outside the
+Financial run. T19 device behavior remains unverified. A simulated member access
+outage produces 503 for the affected fund while the other remains readable.
+
+### Run record
+
+On base da014dc, the packaged-Fund suite passed 27 of 27 both before and after
+adding the Setup denial assertion. The 503 previously reported in B1-M3 on
+the first contribution submission did not recur in either run. Its cause
+remains unconfirmed. Contract validation passed all three OpenAPI documents,
+28 Financial fixture cases and 23 Bruno requests.
+
+The default suite also passed 27 of 27 with the Fund HTTP double.

@@ -19,6 +19,7 @@ final class SetupHandoffFixture implements AutoCloseable {
     private final HttpContext access;
     private final HttpContext drafts;
     volatile int roster = 1;
+    volatile boolean forwardSetupAccess;
     private volatile boolean live;
 
     SetupHandoffFixture() throws Exception {
@@ -53,7 +54,7 @@ final class SetupHandoffFixture implements AutoCloseable {
     }
 
     private void access(HttpExchange exchange) throws IOException {
-        if (live && liveFund != null) {
+        if ((live || forwardSetupAccess) && liveFund != null) {
             liveFund.forward(exchange);
             return;
         }

@@ -1,0 +1,22 @@
+meta {
+  name: ForeignCatchUp
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{jobsUrl}}/api/v1/funds/00000000-0000-0000-0000-000000000301/catch-up?asOf=2026-12-20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{outsiderToken}}
+}
+
+tests {
+  test("ForeignCatchUp", function () {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().code).to.equal("NOT_FOUND");
+  });
+}
