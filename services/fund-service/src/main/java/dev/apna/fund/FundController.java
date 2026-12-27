@@ -66,6 +66,28 @@ class FundController {
         return setup.create(actor(auth.substring(7)), key, body);
     }
 
+    @PostMapping("/api/v1/funds/{fundId}/members/offline")
+    @ResponseStatus(HttpStatus.CREATED)
+    Invitations.Added addOffline(@RequestHeader(value = "Authorization", defaultValue = "") String auth,
+                                 @PathVariable UUID fundId, @RequestHeader("Idempotency-Key") UUID key,
+                                 @RequestBody Invitations.OfflineInput input) {
+        if (!auth.startsWith("Bearer ")) throw new Denied();
+        return invitations.add(actor(auth.substring(7)), fundId, key, input);
+    }
+
+    @GetMapping("/api/v1/funds/{fundId}/members/offline")
+    Map<String, List<Invitations.Member>> offline(
+            @RequestHeader(value = "Authorization", defaultValue = "") String auth, @PathVariable UUID fundId) {
+        if (!auth.startsWith("Bearer ")) throw new Denied();
+        return Map.of("items", invitations.offline(actor(auth.substring(7)), fundId));
+    }
+
+    @ExceptionHandler(Invitations.InvalidName.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    ErrorBody invalidName() {
+        return new ErrorBody("INVALID_NAME", "Check the member name.", UUID.randomUUID());
+    }
+
     @PostMapping("/api/v1/funds/{fundId}/invitations")
     @ResponseStatus(HttpStatus.CREATED)
     Invitations.Receipt invite(@RequestHeader(value = "Authorization", defaultValue = "") String auth,

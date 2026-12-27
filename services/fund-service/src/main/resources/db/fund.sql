@@ -71,3 +71,20 @@ CREATE TABLE invitation_limits (
 );
 GRANT SELECT, INSERT, UPDATE (accepted_by, accept_key, accepted_at, membership_id) ON invitations TO fund_runtime;
 GRANT SELECT, INSERT, UPDATE (window_start, attempts) ON invitation_limits TO fund_runtime;
+
+--changeset shiudkar9673:fund-005
+ALTER TABLE memberships ALTER COLUMN user_id DROP NOT NULL;
+ALTER TABLE memberships ADD COLUMN display_name text;
+ALTER TABLE memberships ADD COLUMN offline_creator uuid;
+ALTER TABLE memberships ADD COLUMN offline_key uuid;
+ALTER TABLE memberships ADD COLUMN link_invitation uuid REFERENCES invitations(id);
+ALTER TABLE memberships ADD CONSTRAINT offline_request UNIQUE (offline_creator, offline_key);
+ALTER TABLE memberships ADD CONSTRAINT offline_identity CHECK (
+    (user_id IS NOT NULL AND offline_creator IS NULL AND offline_key IS NULL AND link_invitation IS NULL)
+    OR (offline_creator IS NOT NULL AND offline_key IS NOT NULL AND display_name IS NOT NULL
+        AND joined_on IS NOT NULL AND role = 'MEMBER')
+);
+ALTER TABLE invitations ADD COLUMN target_membership_id uuid REFERENCES memberships(id);
+ALTER TABLE invitations ADD COLUMN accepted_status text;
+GRANT UPDATE (user_id, link_invitation) ON memberships TO fund_runtime;
+GRANT UPDATE (accepted_status) ON invitations TO fund_runtime;

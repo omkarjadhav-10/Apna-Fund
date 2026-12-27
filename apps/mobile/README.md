@@ -59,3 +59,17 @@ node infrastructure/check-invitations.mjs --bru --limit
 ```
 
 Omit --bru to run without the CLI. Keep invitation codes, URLs containing codes and private Bruno files out of logs and screenshots.
+
+## B1-M4 · Offline members
+
+Rebuild Fund and the gateway. From My Funds, choose Offline members under a fund you administer. Add a name without creating a login. Check the short ID and date when people share a name. Choose Link account on the intended record and enter the person's verified Google email. Creating another code invalidates the previous one for that record. The recipient uses Accept invitation in My Funds. Refresh the offline list to see Account linked.
+
+Offline describes the member's lack of a login. The Admin still needs connectivity to save. New members start with catch-up due. Linking does not pay dues or confirm historical opening balances.
+
+From the repository root, run these checks after the local stack is ready. Each creates synthetic Setup data and uses the private Bruno installation described above. Omit --bru to skip the CLI.
+
+```powershell
+$env:NODE_EXTRA_CA_CERTS = (Resolve-Path .local/gateway.pem).Path
+node infrastructure/check-invitations.mjs --offline --bru
+node infrastructure/check-invitations.mjs --bru
+```

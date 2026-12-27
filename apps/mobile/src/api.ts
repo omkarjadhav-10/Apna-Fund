@@ -59,7 +59,7 @@ export async function createFund(token: string, setup: Setup, key: string): Prom
 }
 
 export async function issueInvitation(token: string, fundId: string, key: string,
-  input: { email: string; code: string }): Promise<{ id: string; expiresAt: string }> {
+  input: { email: string; code: string; membershipId?: string }): Promise<{ id: string; expiresAt: string }> {
   const result = await request("/funds/" + encodeURIComponent(fundId) + "/invitations", {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": key },
@@ -69,9 +69,32 @@ export async function issueInvitation(token: string, fundId: string, key: string
 }
 
 export async function acceptInvitation(token: string, key: string, code: string):
-    Promise<{ fundId: string; membershipId: string; status: "CATCH_UP_DUE" }> {
+    Promise<{ fundId: string; membershipId: string; status: "CATCH_UP_DUE" | "ACTIVE" }> {
   const result = await request("/invitations/" + encodeURIComponent(code) + "/accept", {
     method: "POST", headers: { Authorization: "Bearer " + token, "Idempotency-Key": key },
   });
   return result.json();
+}
+
+export type OfflineMember = {
+  id: string; displayName: string; joinedOn: string;
+  status: "CATCH_UP_DUE" | "ACTIVE"; linked: boolean;
+};
+
+export async function listOffline(token: string, fundId: string): Promise<OfflineMember[]> {
+  const response = await request("/funds/" + encodeURIComponent(fundId) + "/members/offline", {
+    headers: { Authorization: "Bearer " + token },
+  });
+  return (await response.json()).items;
+}
+
+export async function addOffline(token: string, fundId: string, key: string, displayName: string):
+    Promise<Omit<OfflineMember, "linked">> {
+  const response = await request("/funds/" + encodeURIComponent(fundId) + "/members/offline", {
+    method: "POST", headers: {
+      Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": key,
+    },
+    body: JSON.stringify({ displayName }),
+  });
+  return response.json();
 }
