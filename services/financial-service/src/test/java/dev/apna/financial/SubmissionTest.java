@@ -1817,4 +1817,147 @@ class SubmissionTest {
             assertThat(db.queryForObject("SELECT count(*) FROM charges WHERE paid_amount=0", Integer.class)).isEqualTo(2);
         }
     }
+
+    private UUID penalty(String fundId, String member, long amount, long paid) {
+        return db.queryForObject("""
+            INSERT INTO charges(fund_id,membership_id,type,cycle_month,charge_date,amount,paid_amount)
+            VALUES (?::uuid,?::uuid,'PENALTY','2026-12-01','2026-12-10',?,?) RETURNING id
+            """, UUID.class, fundId, member, amount, paid);
+    }
+
+    private ResponseEntity<JsonNode> waive(String fundId, UUID charge, String token, String key, Object body) {
+        var headers = new HttpHeaders();
+        if (token != null) headers.setBearerAuth(token);
+        if (key != null) headers.set("Idempotency-Key", key);
+        return http.postForEntity("/api/v1/funds/" + fundId + "/charges/" + charge + "/waive",
+            new HttpEntity<>(body, headers), JsonNode.class);
+    }
+
+    @Test
+    void waiverPostsNoCashAndExposesTheReasonToFundMembers() {
+        String fundId = value("fundId");
+        UUID charge = penalty(fundId, CashAccessFixture.MEMBER_ID, 5000, 1000);
+        var request = Map.of("amountPaise", "2000", "reason", "Verified hardship");
+        String key = UUID.randomUUID().toString();
+        var response = waive(fundId, charge, ADMIN, key, request);
+        assertThat(response.getStatusCode().value()).as(response.toString()).isEqualTo(200);
+        var partial = response.getBody();
+        assertThat(partial.path("remainingPaise").asText()).isEqualTo("2000");
+        assertThat(ok(waive(fundId, charge, ADMIN, key, request))).isEqualTo(partial);
+        assertThat(waive(fundId, charge, ADMIN, key, Map.of("amountPaise", "2001", "reason", "Verified hardship"))
+            .getBody().path("code").asText()).isEqualTo("KEY_CONFLICT");
+        var rest = ok(waive(fundId, charge, ADMIN, UUID.randomUUID().toString(), Map.of("reason", "Final approval")));
+        assertThat(rest.path("remainingPaise").asText()).isEqualTo("0");
+        assertThat(rest.path("status").asText()).isEqualTo("SETTLED");
+        assertThat(ok(waive(fundId, charge, ADMIN, key, request))).isEqualTo(partial);
+        assertThat(db.queryForObject("SELECT count(*) FROM waivers", Integer.class)).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT count(*) FROM ledger_entries", Integer.class)).isZero();
+        assertThat(db.queryForObject("SELECT cash FROM fund_accounts", Long.class)).isZero();
+        var item = read(MEMBER, "charges?month=2026-12").path("items").findValuesAsText("reason");
+        assertThat(item).containsExactlyInAnyOrder("Verified hardship", "Final approval");
+    }
+
+    @Test
+    void waiverEnforcesOfficerScopeAndMasksForeignCharges() throws Exception {
+        String fundId = value("fundId");
+        UUID own = penalty(fundId, CashAccessFixture.ADMIN_ID, 5000, 0);
+        UUID member = penalty(fundId, CashAccessFixture.MEMBER_ID, 5000, 0);
+        UUID contribution = db.queryForObject("SELECT id FROM charges WHERE type='CONTRIBUTION'", UUID.class);
+        UUID foreign = penalty(dailyFund(false).toString(), CashAccessFixture.MEMBER_ID, 5000, 0);
+        String key = UUID.randomUUID().toString();
+        var request = Map.of("reason", "Verified hardship");
+        try (var cash = new CashAccessFixture(fund)) {
+            var membership = fund.createContext("/internal/v1/funds/" + fundId + "/waiver-member", exchange -> {
+                String query = exchange.getRequestURI().getQuery();
+                String target = query.split("&")[1].substring("membershipId=".length());
+                var headers = exchange.getRequestHeaders();
+                boolean authorized = ("Bearer " + SERVICE).equals(headers.getFirst("Authorization"))
+                    && OUTSIDER.equals(headers.getFirst("X-Actor-Token"))
+                    && query.equals("actorId=" + value("outsiderId") + "&membershipId=" + target + "&on=2026-12-11");
+                int status = authorized ? accessStatus.get() : 404;
+                var body = status == 200 ? Map.of("fundId", fundId, "membershipId", target, "on", "2026-12-11",
+                    "role", CashAccessFixture.ADMIN_ID.equals(target) ? "ADMIN" : "MEMBER", "status", "ACTIVE",
+                    "fundStatus", "LIVE", "rosterVersion", 1) : Map.of();
+                byte[] payload = JSON.writeValueAsBytes(body);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(status, payload.length);
+                exchange.getResponseBody().write(payload);
+                exchange.close();
+            });
+            try {
+                assertThat(waive(fundId, member, null, key, request).getStatusCode().value()).isEqualTo(401);
+                assertThat(waive(fundId, member, MEMBER, key, request).getStatusCode().value()).isEqualTo(403);
+                assertThat(waive(fundId, own, ADMIN, key, request).getStatusCode().value()).isEqualTo(403);
+                assertThat(waive(fundId, member, OUTSIDER, key, request).getStatusCode().value()).isEqualTo(403);
+                assertThat(waive(fundId, contribution, ADMIN, key, request).getBody().path("code").asText())
+                    .isEqualTo("CHARGE_NOT_WAIVABLE");
+                assertThat(waive(fundId, member, ADMIN, key, Map.of("reason", "   ")).getStatusCode().value())
+                    .isEqualTo(422);
+                assertThat(waive(fundId, member, ADMIN, key, Map.of("reason", "Review", "amountPaise", "5001"))
+                    .getBody().path("code").asText()).isEqualTo("WAIVER_EXCEEDS_DUE");
+                assertHidden(waive(fundId, foreign, ADMIN, key, request));
+                assertHidden(waive(fundId, UUID.randomUUID(), ADMIN, key, request));
+                assertThat(db.queryForObject("SELECT count(*) FROM waivers", Integer.class)).isZero();
+                assertThat(ok(waive(fundId, own, OUTSIDER, key, request)).path("amountPaise").asText())
+                    .isEqualTo("5000");
+            } finally {
+                fund.removeContext(membership);
+            }
+        }
+    }
+
+    @Test
+    void concurrentWaiversSerializeAndRollBackOnReconciliationFailure() throws Exception {
+        String fundId = value("fundId");
+        UUID charge = penalty(fundId, CashAccessFixture.MEMBER_ID, 5000, 0);
+        var request = Map.of("reason", "Review", "amountPaise", "4000");
+        String key = UUID.randomUUID().toString();
+        db.update("UPDATE fund_accounts SET cash=1 WHERE fund_id=?::uuid", fundId);
+        assertThat(waive(fundId, charge, ADMIN, key, request).getBody().path("code").asText())
+            .isEqualTo("UNBALANCED");
+        assertThat(db.queryForObject("SELECT count(*) FROM waivers", Integer.class)).isZero();
+        assertThat(db.queryForObject("SELECT waived_amount FROM charges WHERE id=?", Long.class, charge)).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM operations", Integer.class)).isZero();
+        db.update("UPDATE fund_accounts SET cash=0 WHERE fund_id=?::uuid", fundId);
+        var outcomes = race(fundId, key, UUID.randomUUID().toString(), k -> waive(fundId, charge, ADMIN, k, request));
+        assertThat(outcomes).extracting(x -> x.response().getStatusCode().value()).containsExactlyInAnyOrder(200, 409);
+        var winner = outcomes.stream().filter(x -> x.response().getStatusCode().is2xxSuccessful())
+            .findFirst().orElseThrow();
+        assertThat(ok(waive(fundId, charge, ADMIN, winner.key(), request))).isEqualTo(winner.response().getBody());
+        assertThat(db.queryForObject("SELECT waived_amount FROM charges WHERE id=?", Long.class, charge))
+            .isEqualTo(4000L);
+        assertThat(db.queryForObject("SELECT count(*) FROM waivers", Integer.class)).isOne();
+    }
+
+    @Test
+    void dailyJobUsesDatedWaiversWithoutRewritingHistoricAssessments() throws Exception {
+        UUID id = dailyFund(false);
+        var roster = dailyRoster(id);
+        setupIsLive = true;
+        try {
+            UUID member = UUID.fromString(CashAccessFixture.MEMBER_ID);
+            UUID actor = UUID.fromString(value("memberId"));
+            var snapshot = new FundAccess.Snapshot(member, "MEMBER", "ACTIVE", "LIVE", 1, java.util.Set.of(member));
+            UUID charge = db.queryForObject("""
+                INSERT INTO charges(fund_id,membership_id,type,cycle_month,charge_date,amount)
+                VALUES (?,?,'PENALTY','2026-12-01','2026-12-02',5000) RETURNING id
+                """, UUID.class, id, member);
+            ok(waive(id.toString(), charge, ADMIN, UUID.randomUUID().toString(), Map.of("reason", "Review")));
+            submissions.record(id, actor, snapshot, UUID.randomUUID(), 70000, "historical-waiver-fixture",
+                LocalDate.parse("2026-12-02"));
+            for (int day = 1; day <= 10; day++) {
+                var receipt = ok(financialDay(id, "2026-12-%02d".formatted(day), 7, JOBS));
+                if (day == 3) assertThat(receipt.path("penaltiesCreated").asInt()).isEqualTo(2);
+            }
+            submissions.record(id, actor, snapshot, UUID.randomUUID(), 110000, "current-waiver-fixture",
+                LocalDate.parse("2026-12-10"));
+            var current = ok(financialDay(id, "2026-12-11", 7, JOBS));
+            assertThat(current.path("penaltiesCreated").asInt()).isOne();
+            assertThat(db.queryForList("SELECT business_date FROM deferred_penalties WHERE fund_id=? AND membership_id=?",
+                LocalDate.class, id, member)).containsExactly(LocalDate.parse("2026-12-11"));
+        } finally {
+            setupIsLive = false;
+            fund.removeContext(roster);
+        }
+    }
 }
